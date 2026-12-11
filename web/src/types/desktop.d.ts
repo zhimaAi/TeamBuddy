@@ -13,7 +13,7 @@ declare global {
     action: 'open' | 'copy' | 'open-project-setup' | 'create-project'
     confirmHooks?: true
   }
-  type DesktopAntigravityAppResult = { opened: boolean; copied: boolean; cancelled?: boolean; projectRequested?: boolean } & (
+  type DesktopAntigravityAppResult = { opened: boolean; copied: boolean; cancelled?: boolean; projectRequested?: boolean; draftRequested?: boolean } & (
     { setup: 'project_required'; directoryPath: string; reason: 'missing' | 'ambiguous' | 'unavailable'; canCreate: boolean; createFailed: boolean } | { setup?: 'hook_consent' }
   )
 
@@ -90,16 +90,19 @@ declare global {
         prompt: string
         threadId?: string
         modelName?: string
+        thinkingLevel?: string
+        contextWindow?: number
         nativeHook?: { taskUuid: string; executionIndex: number; instruction: string }
       }): Promise<{ opened: boolean }>
       openAntigravityApp?(payload: DesktopAntigravityAppRequest): Promise<DesktopAntigravityAppResult>
-      openQoderIDE?(payload: {
+      openQoderApp?(payload: {
+        tool: 'qoder_app' | 'qoder_cn_app'
         directoryPath: string
         prompt: string
         threadId?: string
       }): Promise<{
         opened: boolean
-        sessionLocated: false
+        sessionLocated: boolean
         promptDelivery: 'clipboard' | 'deeplink' | 'none'
         promptCopied: boolean
         requiresManualStart: boolean

@@ -198,6 +198,7 @@
       :initial-cli-type="executionMode?.mode === 'cli' ? executionMode.executionTool || '' : ''"
       :initial-model-name="executionMode?.modelName || ''"
       :initial-thinking-level="executionMode?.thinkingLevel || ''"
+      :initial-context-window="executionMode?.contextWindow || 0"
       :initial-vibe-tool="executionMode?.mode === 'vibe_coding' ? executionMode.executionTool || '' : ''"
       @selected="onExecutionModeSelected"
     />
@@ -472,6 +473,7 @@ function serializeExecutionMode(mode: ExecutionModeSelection) {
     executionTool: mode.executionTool,
     modelName: mode.modelName,
     thinkingLevel: mode.thinkingLevel,
+    contextWindow: mode.contextWindow,
   })
 }
 
@@ -483,7 +485,8 @@ async function onExecutionModeSelected(selection: AssignedExecutionMode) {
     expertGroupUuid: selection.expertGroupUuid || undefined,
     executionTool: selection.tool || undefined,
     modelName: selection.modelName || undefined,
-    thinkingLevel: selection.mode === 'cli' ? selection.thinkingLevel || '' : undefined,
+    thinkingLevel: selection.thinkingLevel,
+    contextWindow: selection.contextWindow,
     displayName: selectionDisplayName(selection),
   }
   executionMode.value = mode
@@ -636,6 +639,7 @@ async function handleSubmit() {
         model: step.model || '',
         model_name: step.model_name || '',
         thinking_level: step.thinking_level || '',
+        context_window: step.context_window,
       }))
     } else if (mode.mode === 'expert_group') {
       payload.execution_mode = 'expert_group'
@@ -644,11 +648,14 @@ async function handleSubmit() {
       payload.execution_mode = 'vibe_coding'
       payload.execution_tool = mode.executionTool || 'codex'
       payload.model_name = mode.modelName
+      payload.thinking_level = mode.thinkingLevel
+      payload.context_window = mode.contextWindow
     } else if (mode.mode === 'cli') {
       payload.execution_mode = 'cli'
       payload.execution_tool = mode.executionTool
       payload.model_name = mode.modelName
       payload.thinking_level = mode.thinkingLevel || ''
+      payload.context_window = mode.contextWindow
     }
 
     const created = await apiClient.post<{ uuid: string; title: string }>('/tasks', payload)

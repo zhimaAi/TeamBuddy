@@ -123,13 +123,41 @@
     "xhigh": "更高（xhigh）",
     "max": "最高（max）"
   },
+  "cliModelParams": {
+    "title": "模型参数",
+    "contextWindow": "上下文窗口",
+    "defaultValue": "默认：{value}",
+    "follow": "默认",
+    "savedWindow": "已保存的上下文 {value} 当前无法确认，请重新读取或选择默认。",
+    "costHint": "更高思考档位或更大上下文通常增加耗时与用量",
+    "firstLaunch": "模型参数仅在首次启动 Qoder / Qoder CN CLI 时生效。",
+    "apply": "应用模型配置",
+    "requestedWindow": "上下文：{value}",
+    "sentWindow": "已传参：{value}",
+    "configure": "显式配置模型参数",
+    "vibeSelectModelHint": "选择具体模型后可配置思考强度与上下文窗口。",
+    "vibeReadModelHint": "请先点击上方「读取模型」加载该模型的思考强度与上下文窗口。"
+  },
   "cliSelect": {
+    "qoderReadIssue": {
+      "login_required": "请先在本机终端运行 {command} 完成登录，再回到 TeamBuddy 重新读取。",
+      "no_available_models": "当前账号没有可选模型，可检查账号权限或继续跟随 CLI 配置。",
+      "unsupported_version": "当前 Qoder CLI 版本暂不支持读取模型目录，请升级后重试。",
+      "read_failed": "读取 Qoder CLI 模型目录失败，请检查网络或 CLI 状态后重试。"
+    },
     "readModels": "读取模型",
     "readModelsAgain": "重新读取",
     "readIssue": {
       "login_required": "请自行在本机终端运行 agy 并登录 Antigravity CLI，然后回到 TeamBuddy 重新读取。",
+      "no_available_models": "当前账号没有可选模型，可检查账号权限或继续跟随 CLI 配置。",
       "read_failed": "读取 Antigravity CLI 失败。请检查网络或 CLI 状态后重试。",
       "unsupported_version": "读取模型和思考强度需要 Antigravity CLI 1.5.17 或更新版本。"
+    },
+    "genericReadIssue": {
+      "login_required": "请先在本机终端完成当前 CLI 登录，再回到 TeamBuddy 重新读取。",
+      "no_available_models": "当前账号没有可选模型，可检查账号权限或继续跟随 CLI 配置。",
+      "read_failed": "读取 CLI 模型目录失败，请检查网络或 CLI 状态后重试。",
+      "unsupported_version": "当前 CLI 版本暂不支持静默读取模型目录，请升级后重试。"
     },
     "modelDefault": "跟随 CLI 配置",
     "noReadableModels": "没有可静默读取的模型，可保留当前选择或使用 CLI 默认配置。",

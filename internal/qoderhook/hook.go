@@ -18,7 +18,7 @@ func Run(ctx context.Context, input io.Reader, output io.Writer) error {
 	client := taskskillclient.New(2 * time.Second)
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	root := filepath.Join(filepath.Dir(client.RuntimePath()), "qoder-ide")
+	root := filepath.Join(filepath.Dir(client.RuntimePath()), "qoder-app")
 	return (&handler{client: client}).handle(ctx, root, input, output)
 }
 

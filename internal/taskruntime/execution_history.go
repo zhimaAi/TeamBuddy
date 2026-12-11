@@ -36,6 +36,7 @@ type ExecutionHistorySummary struct {
 	TargetName    string `json:"target_name"`
 	ModelName     string `json:"model_name"`
 	ThinkingLevel string `json:"thinking_level"`
+	ContextWindow int    `json:"context_window"`
 	StartedAt     int64  `json:"started_at"`
 	ArchivedAt    int64  `json:"archived_at"`
 }
@@ -50,6 +51,7 @@ type ExecutionHistoryStep struct {
 	CLIType         string `json:"cli_type"`
 	ModelName       string `json:"model_name"`
 	ThinkingLevel   string `json:"thinking_level"`
+	ContextWindow   int    `json:"context_window"`
 	Status          string `json:"status"`
 	ExecutionStatus string `json:"execution_status"`
 	PromptSnapshot  string `json:"prompt_snapshot"`
@@ -59,62 +61,68 @@ type ExecutionHistoryStep struct {
 }
 
 type ExecutionHistoryProgress struct {
-	CodexMessage       *codexmessage.Message `json:"codex_message,omitempty"`
-	CodexReply         *codexreply.Reply     `json:"codex_reply,omitempty"`
-	UUID               string                `json:"uuid"`
-	TaskUUID           string                `json:"task_uuid"`
-	TaskStepUUID       string                `json:"task_step_uuid"`
-	SessionUUID        string                `json:"session_uuid"`
-	RecordType         string                `json:"record_type"`
-	UserPrompt         string                `json:"user_prompt"`
-	CLIType            string                `json:"cli_type"`
-	ModelName          string                `json:"model"`
-	ThinkingLevel      string                `json:"thinking_level"`
-	ThinkingLevelSent  string                `json:"thinking_level_sent"`
-	ThinkingResolution string                `json:"thinking_resolution"`
-	Status             string                `json:"status"`
-	FinalResult        string                `json:"final_result"`
-	ExecutionMode      string                `json:"execution_mode"`
-	ExternalSessionID  string                `json:"external_session_id"`
-	DispatchStatus     string                `json:"dispatch_status"`
-	DispatchMessage    string                `json:"dispatch_message"`
-	CreatedAt          int64                 `json:"created_at"`
-	StartedAt          int64                 `json:"started_at"`
-	FinishedAt         int64                 `json:"finished_at"`
-	LatestEventType    string                `json:"latest_event_type"`
-	LatestEventContent string                `json:"latest_event_content"`
-	LatestEventAt      int64                 `json:"latest_event_at"`
-	InputTokens        int64                 `json:"input_tokens"`
-	OutputTokens       int64                 `json:"output_tokens"`
-	TotalTokens        int64                 `json:"total_tokens"`
-	DurationMs         int64                 `json:"duration_ms"`
+	CodexMessage            *codexmessage.Message `json:"codex_message,omitempty"`
+	CodexReply              *codexreply.Reply     `json:"codex_reply,omitempty"`
+	UUID                    string                `json:"uuid"`
+	TaskUUID                string                `json:"task_uuid"`
+	TaskStepUUID            string                `json:"task_step_uuid"`
+	SessionUUID             string                `json:"session_uuid"`
+	RecordType              string                `json:"record_type"`
+	UserPrompt              string                `json:"user_prompt"`
+	CLIType                 string                `json:"cli_type"`
+	ModelName               string                `json:"model"`
+	ThinkingLevel           string                `json:"thinking_level"`
+	ContextWindow           int                   `json:"context_window"`
+	ThinkingLevelSent       string                `json:"thinking_level_sent"`
+	ThinkingResolution      string                `json:"thinking_resolution"`
+	ContextWindowSent       int                   `json:"context_window_sent"`
+	ContextWindowResolution string                `json:"context_window_resolution"`
+	Status                  string                `json:"status"`
+	FinalResult             string                `json:"final_result"`
+	ExecutionMode           string                `json:"execution_mode"`
+	ExternalSessionID       string                `json:"external_session_id"`
+	DispatchStatus          string                `json:"dispatch_status"`
+	DispatchMessage         string                `json:"dispatch_message"`
+	CreatedAt               int64                 `json:"created_at"`
+	StartedAt               int64                 `json:"started_at"`
+	FinishedAt              int64                 `json:"finished_at"`
+	LatestEventType         string                `json:"latest_event_type"`
+	LatestEventContent      string                `json:"latest_event_content"`
+	LatestEventAt           int64                 `json:"latest_event_at"`
+	InputTokens             int64                 `json:"input_tokens"`
+	OutputTokens            int64                 `json:"output_tokens"`
+	TotalTokens             int64                 `json:"total_tokens"`
+	DurationMs              int64                 `json:"duration_ms"`
 }
 
 type ExecutionHistorySession struct {
-	UUID               string `json:"uuid"`
-	StepUUID           string `json:"step_uuid"`
-	ConversationUUID   string `json:"conversation_uuid"`
-	ParentSessionUUID  string `json:"parent_session_uuid"`
-	RunNo              int    `json:"run_no"`
-	Status             string `json:"status"`
-	CLIType            string `json:"cli_type"`
-	ModelName          string `json:"model_name"`
-	ThinkingLevel      string `json:"thinking_level"`
-	ThinkingLevelSent  string `json:"thinking_level_sent"`
-	ThinkingResolution string `json:"thinking_resolution"`
-	ExternalSessionID  string `json:"external_session_id"`
-	ResultStatus       string `json:"result_status"`
-	FinalResult        string `json:"final_result"`
-	ErrorCode          string `json:"error_code"`
-	ErrorMessage       string `json:"error_message"`
-	InputTokens        int64  `json:"input_tokens"`
-	OutputTokens       int64  `json:"output_tokens"`
-	TotalTokens        int64  `json:"total_tokens"`
-	StartedAt          int64  `json:"started_at"`
-	FinishedAt         int64  `json:"finished_at"`
-	DurationMs         int64  `json:"duration_ms"`
-	CreatedAt          int64  `json:"created_at"`
-	UpdatedAt          int64  `json:"updated_at"`
+	UUID                    string `json:"uuid"`
+	StepUUID                string `json:"step_uuid"`
+	ConversationUUID        string `json:"conversation_uuid"`
+	ParentSessionUUID       string `json:"parent_session_uuid"`
+	RunNo                   int    `json:"run_no"`
+	Status                  string `json:"status"`
+	CLIType                 string `json:"cli_type"`
+	ModelName               string `json:"model_name"`
+	ThinkingLevel           string `json:"thinking_level"`
+	ContextWindow           int    `json:"context_window"`
+	ThinkingLevelSent       string `json:"thinking_level_sent"`
+	ThinkingResolution      string `json:"thinking_resolution"`
+	ContextWindowSent       int    `json:"context_window_sent"`
+	ContextWindowResolution string `json:"context_window_resolution"`
+	ExternalSessionID       string `json:"external_session_id"`
+	ResultStatus            string `json:"result_status"`
+	FinalResult             string `json:"final_result"`
+	ErrorCode               string `json:"error_code"`
+	ErrorMessage            string `json:"error_message"`
+	InputTokens             int64  `json:"input_tokens"`
+	OutputTokens            int64  `json:"output_tokens"`
+	TotalTokens             int64  `json:"total_tokens"`
+	StartedAt               int64  `json:"started_at"`
+	FinishedAt              int64  `json:"finished_at"`
+	DurationMs              int64  `json:"duration_ms"`
+	CreatedAt               int64  `json:"created_at"`
+	UpdatedAt               int64  `json:"updated_at"`
 }
 
 type ExecutionHistoryEvent struct {
@@ -171,7 +179,7 @@ func (s *Service) ListExecutionHistory(ctx context.Context, taskUUID string) ([]
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT uuid, task_uuid, execution_no, execution_mode, execution_tool,
-		target_name, model_name, thinking_level, started_at, archived_at
+		target_name, model_name, thinking_level, context_window, started_at, archived_at
 		FROM gt_task_execution_history WHERE task_uuid=? ORDER BY execution_no`, taskUUID)
 	if err != nil {
 		return nil, err
@@ -181,7 +189,7 @@ func (s *Service) ListExecutionHistory(ctx context.Context, taskUUID string) ([]
 	for rows.Next() {
 		var item ExecutionHistorySummary
 		if err := rows.Scan(&item.UUID, &item.TaskUUID, &item.ExecutionNo, &item.ExecutionMode,
-			&item.ExecutionTool, &item.TargetName, &item.ModelName, &item.ThinkingLevel, &item.StartedAt, &item.ArchivedAt); err != nil {
+			&item.ExecutionTool, &item.TargetName, &item.ModelName, &item.ThinkingLevel, &item.ContextWindow, &item.StartedAt, &item.ArchivedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -193,10 +201,10 @@ func (s *Service) GetExecutionHistory(ctx context.Context, taskUUID, historyUUID
 	var detail ExecutionHistoryDetail
 	var payloadJSON string
 	err := s.db.QueryRowContext(ctx, `SELECT uuid, task_uuid, execution_no, execution_mode, execution_tool,
-		target_name, model_name, thinking_level, started_at, archived_at, payload_json
+		target_name, model_name, thinking_level, context_window, started_at, archived_at, payload_json
 		FROM gt_task_execution_history WHERE task_uuid=? AND uuid=?`, taskUUID, historyUUID).Scan(
 		&detail.UUID, &detail.TaskUUID, &detail.ExecutionNo, &detail.ExecutionMode,
-		&detail.ExecutionTool, &detail.TargetName, &detail.ModelName, &detail.ThinkingLevel, &detail.StartedAt,
+		&detail.ExecutionTool, &detail.TargetName, &detail.ModelName, &detail.ThinkingLevel, &detail.ContextWindow, &detail.StartedAt,
 		&detail.ArchivedAt, &payloadJSON)
 	if err == sql.ErrNoRows {
 		return detail, ErrExecutionHistoryNotFound
@@ -311,21 +319,21 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 	payload.SyncExecutionIndex = executionIndex
 	if summary.ExecutionMode == ExecutionModeVibeCoding {
 		var binding string
-		if err := tx.QueryRowContext(ctx, `SELECT vibe_coding_model,COALESCE(vibe_coding_session_json,'') FROM gt_tasks WHERE uuid=?`, taskUUID).Scan(&summary.ModelName, &binding); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT vibe_coding_model,vibe_coding_thinking_level,vibe_coding_context_window,COALESCE(vibe_coding_session_json,'') FROM gt_tasks WHERE uuid=?`, taskUUID).Scan(&summary.ModelName, &summary.ThinkingLevel, &summary.ContextWindow, &binding); err != nil {
 			return err
 		}
 		payload.ExplicitThread = codexreply.ExplicitThread(binding)
 	}
 	if summary.ExecutionMode == ExecutionModeCLI {
-		_ = tx.QueryRowContext(ctx, `SELECT model_name, thinking_level FROM gt_task_steps WHERE task_uuid=? AND step_key=? LIMIT 1`,
-			taskUUID, CLIDirectStepKey).Scan(&summary.ModelName, &summary.ThinkingLevel)
+		_ = tx.QueryRowContext(ctx, `SELECT model_name, thinking_level, context_window FROM gt_task_steps WHERE task_uuid=? AND step_key=? LIMIT 1`,
+			taskUUID, CLIDirectStepKey).Scan(&summary.ModelName, &summary.ThinkingLevel, &summary.ContextWindow)
 	}
 	if summary.TargetName == "" && (summary.ExecutionMode == ExecutionModeCLI || summary.ExecutionMode == ExecutionModeVibeCoding) {
 		summary.TargetName = summary.ExecutionTool
 	}
 
 	stepRows, err := tx.QueryContext(ctx, `SELECT uuid, step_key, name, description, avatar, step_order,
-		cli_type, model_name, thinking_level, status, execution_status, prompt_snapshot, step_dir, member_role, created_at
+		cli_type, model_name, thinking_level, context_window, status, execution_status, prompt_snapshot, step_dir, member_role, created_at
 		FROM gt_task_steps WHERE task_uuid=? ORDER BY step_order`, taskUUID)
 	if err != nil {
 		return err
@@ -333,7 +341,7 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 	for stepRows.Next() {
 		var item ExecutionHistoryStep
 		if err := stepRows.Scan(&item.UUID, &item.StepKey, &item.Name, &item.Description, &item.Avatar,
-			&item.SortOrder, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.Status, &item.ExecutionStatus,
+			&item.SortOrder, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.ContextWindow, &item.Status, &item.ExecutionStatus,
 			&item.PromptSnapshot, &item.StepDir, &item.MemberRole, &item.CreatedAt); err != nil {
 			stepRows.Close()
 			return err
@@ -354,7 +362,7 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 		p.created_at, p.started_at, p.finished_at,
 		COALESCE(s.latest_event_type,''), COALESCE(s.latest_event_content,''), COALESCE(s.latest_event_at,0),
 		COALESCE(s.input_tokens,0), COALESCE(s.output_tokens,0), COALESCE(s.total_tokens,0), COALESCE(s.duration_ms,0),
-		COALESCE(s.thinking_level,''), COALESCE(s.thinking_level_sent,''), COALESCE(s.thinking_resolution,'inherit')
+		COALESCE(s.thinking_level,''), COALESCE(s.thinking_level_sent,''), COALESCE(s.thinking_resolution,'inherit'), COALESCE(s.context_window,0), COALESCE(s.context_window_sent,0), COALESCE(s.context_window_resolution,'inherit')
 		FROM gt_task_progress p LEFT JOIN gt_cli_sessions s ON s.uuid=p.session_uuid
 		WHERE p.task_uuid=? ORDER BY p.created_at, p.rowid`, taskUUID)
 	if err != nil {
@@ -367,7 +375,7 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 			&item.FinalResult, &item.ExecutionMode, &item.ExternalSessionID, &item.DispatchStatus,
 			&item.DispatchMessage, &item.CreatedAt, &item.StartedAt, &item.FinishedAt,
 			&item.LatestEventType, &item.LatestEventContent, &item.LatestEventAt,
-			&item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.DurationMs, &item.ThinkingLevel, &item.ThinkingLevelSent, &item.ThinkingResolution); err != nil {
+			&item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.DurationMs, &item.ThinkingLevel, &item.ThinkingLevelSent, &item.ThinkingResolution, &item.ContextWindow, &item.ContextWindowSent, &item.ContextWindowResolution); err != nil {
 			progressRows.Close()
 			return err
 		}
@@ -382,7 +390,7 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 	}
 
 	sessionRows, err := tx.QueryContext(ctx, `SELECT uuid, step_uuid, conversation_uuid, parent_session_uuid, run_no,
-		status, cli_type, model_name, thinking_level, thinking_level_sent, thinking_resolution, external_session_id, result_status, final_result, error_code, error_message,
+		status, cli_type, model_name, thinking_level, thinking_level_sent, thinking_resolution, context_window, context_window_sent, context_window_resolution, external_session_id, result_status, final_result, error_code, error_message,
 		input_tokens, output_tokens, total_tokens, started_at, finished_at, duration_ms, created_at, updated_at
 		FROM gt_cli_sessions WHERE task_uuid=? ORDER BY created_at, rowid`, taskUUID)
 	if err != nil {
@@ -391,7 +399,7 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 	for sessionRows.Next() {
 		var item ExecutionHistorySession
 		if err := sessionRows.Scan(&item.UUID, &item.StepUUID, &item.ConversationUUID,
-			&item.ParentSessionUUID, &item.RunNo, &item.Status, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.ThinkingLevelSent, &item.ThinkingResolution,
+			&item.ParentSessionUUID, &item.RunNo, &item.Status, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.ThinkingLevelSent, &item.ThinkingResolution, &item.ContextWindow, &item.ContextWindowSent, &item.ContextWindowResolution,
 			&item.ExternalSessionID, &item.ResultStatus, &item.FinalResult, &item.ErrorCode,
 			&item.ErrorMessage, &item.InputTokens, &item.OutputTokens, &item.TotalTokens,
 			&item.StartedAt, &item.FinishedAt, &item.DurationMs, &item.CreatedAt, &item.UpdatedAt); err != nil {
@@ -480,9 +488,9 @@ func captureExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string, output
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO gt_task_execution_history
-		(uuid, task_uuid, execution_no, execution_mode, execution_tool, target_name, model_name, thinking_level, started_at, archived_at, payload_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, summary.UUID, summary.TaskUUID, summary.ExecutionNo,
-		summary.ExecutionMode, summary.ExecutionTool, strings.TrimSpace(summary.TargetName), strings.TrimSpace(summary.ModelName), summary.ThinkingLevel,
+		(uuid, task_uuid, execution_no, execution_mode, execution_tool, target_name, model_name, thinking_level, context_window, started_at, archived_at, payload_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, summary.UUID, summary.TaskUUID, summary.ExecutionNo,
+		summary.ExecutionMode, summary.ExecutionTool, strings.TrimSpace(summary.TargetName), strings.TrimSpace(summary.ModelName), summary.ThinkingLevel, summary.ContextWindow,
 		summary.StartedAt, summary.ArchivedAt, string(payloadJSON))
 	return err
 }
@@ -510,14 +518,14 @@ func (s *Service) ConversationRecords(ctx context.Context, taskUUID string) (str
 		return "", nil, err
 	}
 	items := []ExecutionHistoryDetail{}
-	rows, err := tx.QueryContext(ctx, `SELECT uuid,task_uuid,execution_no,execution_mode,execution_tool,target_name,model_name,thinking_level,started_at,archived_at,payload_json FROM gt_task_execution_history WHERE task_uuid=? ORDER BY execution_no`, taskUUID)
+	rows, err := tx.QueryContext(ctx, `SELECT uuid,task_uuid,execution_no,execution_mode,execution_tool,target_name,model_name,thinking_level,context_window,started_at,archived_at,payload_json FROM gt_task_execution_history WHERE task_uuid=? ORDER BY execution_no`, taskUUID)
 	if err != nil {
 		return "", nil, err
 	}
 	for rows.Next() {
 		var item ExecutionHistoryDetail
 		var raw string
-		if err = rows.Scan(&item.UUID, &item.TaskUUID, &item.ExecutionNo, &item.ExecutionMode, &item.ExecutionTool, &item.TargetName, &item.ModelName, &item.ThinkingLevel, &item.StartedAt, &item.ArchivedAt, &raw); err != nil {
+		if err = rows.Scan(&item.UUID, &item.TaskUUID, &item.ExecutionNo, &item.ExecutionMode, &item.ExecutionTool, &item.TargetName, &item.ModelName, &item.ThinkingLevel, &item.ContextWindow, &item.StartedAt, &item.ArchivedAt, &raw); err != nil {
 			rows.Close()
 			return "", nil, err
 		}

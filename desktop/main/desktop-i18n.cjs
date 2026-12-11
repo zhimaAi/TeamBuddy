@@ -226,37 +226,49 @@ const MESSAGES = Object.freeze({
     'zh-CN': { other: '无法打开 Codex，请检查应用及 codex:// 协议关联。' },
     'en-US': { other: 'Could not open Codex. Check the app and its codex:// association.' },
   },
-  'error.qoderIDE.not_installed': {
-    'zh-CN': { other: "未找到 Qoder IDE，请先安装 IDE（Qoder 应用不能替代 IDE）" },
-    'en-US': { other: "Qoder IDE was not found. Install the IDE; the Qoder app is a separate product." },
+  'error.qoderApp.not_installed': {
+    'zh-CN': { other: '未找到对应的 Qoder 应用，请先安装 Qoder 或 Qoder CN 客户端' },
+    'en-US': { other: 'The selected Qoder app was not found. Install Qoder or Qoder CN first.' },
   },
-  'error.qoderIDE.backend_unavailable': {
-    'zh-CN': { other: "无法准备 Qoder IDE 回调程序，请检查开发环境中的 Go 命令或桌面版服务文件后重试" },
-    'en-US': { other: "Could not prepare Qoder IDE callbacks. Check Go in the development environment or the packaged service files and retry." },
+  'error.qoderApp.backend_unavailable': {
+    'zh-CN': { other: '无法准备 Qoder App 回调程序，请检查开发环境中的 Go 命令或桌面版服务文件后重试' },
+    'en-US': { other: 'Could not prepare Qoder App callbacks. Check Go in the development environment or the packaged service files and retry.' },
   },
-  'error.qoderIDE.configuration_conflict': {
-    'zh-CN': { other: "Qoder Hooks 配置或安装记录无效，请检查项目 .qoder/settings.local.json 及本机安装记录后重试" },
-    'en-US': { other: "Qoder Hooks configuration or installation records are invalid. Check the project .qoder/settings.local.json and local installation records, then retry." },
+  'error.qoderApp.configuration_conflict': {
+    'zh-CN': { other: 'Qoder Hooks 配置或安装记录无效，请检查项目 .qoder/settings.local.json 及本机安装记录后重试' },
+    'en-US': { other: 'Qoder Hooks configuration or installation records are invalid. Check the project .qoder/settings.local.json and local installation records, then retry.' },
   },
-  'error.qoderIDE.configuration_modified': {
+  'error.qoderApp.configuration_modified': {
     'zh-CN': { other: 'Qoder Hooks 受管配置已被修改或移除，为保留现有设置已停止安装，请核对项目 .qoder/settings.local.json' },
     'en-US': { other: 'Managed Qoder Hooks were modified or removed. Installation stopped to preserve your settings. Check the project .qoder/settings.local.json.' },
   },
-  'error.qoderIDE.configuration_locked': {
+  'error.qoderApp.configuration_locked': {
     'zh-CN': { other: 'Qoder Hooks 安装锁已存在，请等待安装结束；若客户端曾异常退出，请核对本机 install.lock 后重试' },
     'en-US': { other: 'A Qoder Hooks installation lock exists. Wait for installation to finish; if the client exited unexpectedly, inspect the local install.lock before retrying.' },
   },
-  'error.qoderIDE.prompt_too_long': {
-    'zh-CN': { other: "提示词超过 Qoder 深链长度限制，请重启 Qoder IDE，在任务目录粘贴提示词并手动发送" },
-    'en-US': { other: "The prompt exceeds the Qoder deeplink length limit. Restart Qoder IDE, paste the prompt in the task workspace, and send it manually." },
+  'error.qoderApp.prompt_too_long': {
+    'zh-CN': { other: '提示词超过 Qoder 深链长度限制，请在任务目录的 Qoder App 中粘贴提示词并手动发送' },
+    'en-US': { other: 'The prompt exceeds the Qoder deeplink length limit. Paste the prompt in Qoder App for the task workspace and send it manually.' },
   },
-  'error.qoderIDE.openFailed': {
-    'zh-CN': { other: "无法打开 Qoder IDE，请检查安装并重试" },
-    'en-US': { other: "Could not open Qoder IDE. Check the installation and retry." },
+  'error.qoderApp.openFailed': {
+    'zh-CN': { other: '无法打开 Qoder App，请检查安装及协议关联后重试' },
+    'en-US': { other: 'Could not open Qoder App. Check the installation and protocol association, then retry.' },
   },
-  'error.qoderIDE.busy': {
-    'zh-CN': { other: "Qoder IDE 正在打开，请稍候" },
-    'en-US': { other: "Qoder IDE is opening. Please wait." },
+  'error.qoderApp.busy': {
+    'zh-CN': { other: 'Qoder App 正在打开，请稍候' },
+    'en-US': { other: 'Qoder App is opening. Please wait.' },
+  },
+  'error.qoderCli.busy': {
+    'zh-CN': { other: 'Qoder CLI 正在配置或打开，请稍候' },
+    'en-US': { other: 'Qoder CLI is being configured or opened. Please wait.' },
+  },
+  'error.qoderCli.backend_unavailable': {
+    'zh-CN': { other: '无法准备 Qoder CLI 回调程序，请检查开发环境中的 Go 命令或桌面版服务文件后重试' },
+    'en-US': { other: 'Could not prepare Qoder CLI callbacks. Check Go in the development environment or the packaged service files and retry.' },
+  },
+  'error.qoderCli.openFailed': {
+    'zh-CN': { other: '无法打开 Qoder CLI，请检查终端、CLI 安装及 TeamBuddy 本地服务后重试' },
+    'en-US': { other: 'Could not open Qoder CLI. Check your terminal, CLI installation, and local TeamBuddy service, then retry.' },
   },
   'error.vibeCli.openFailed': {
     'zh-CN': { other: '无法打开 CLI，请复制提示词后手动打开' },
@@ -287,8 +299,8 @@ const MESSAGES = Object.freeze({
     'en-US': { other: "Enable Antigravity CLI session sync?" },
   },
   'antigravity.hooks.detail': {
-    'zh-CN': { other: "TeamBuddy 将在 ~/.gemini/config/hooks.json 中添加一组 Hook。只同步从 TeamBuddy 打开的任务会话中的用户消息和最终答复，不读取其他会话。现有 Hook 不会被覆盖；可在 Antigravity CLI 中用 /hooks 查看或停用。" },
-    'en-US': { other: "TeamBuddy will add one hook group to ~/.gemini/config/hooks.json. It syncs only user messages and final replies from task sessions opened by TeamBuddy. Existing hooks are preserved. Use /hooks in Antigravity CLI to view or disable it." },
+    'zh-CN': { other: "TeamBuddy 将在 ~/.gemini/config/hooks.json 中添加专用 Hook，或更新已安装的 TeamBuddy 回调路径，并保留其他 Hook。仅同步从 TeamBuddy 打开的任务会话中的用户消息和最终答复。可在 Antigravity CLI 中用 /hooks 查看或停用。" },
+    'en-US': { other: "TeamBuddy will add its hook to ~/.gemini/config/hooks.json or update its existing callback path, preserving other hooks. Only user messages and final replies from task sessions opened by TeamBuddy are synced. Use /hooks in Antigravity CLI to view or disable the hook." },
   },
   'antigravity.hooks.enable': {
     'zh-CN': { other: "启用并打开" },

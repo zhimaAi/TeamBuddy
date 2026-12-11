@@ -444,6 +444,11 @@ func (h *PipelinesHandler) bindStepInput(c *gin.Context) (pipeline.StepInput, st
 	}
 	level, present := c.GetPostForm("thinking_level")
 	input.ThinkingLevel = executor.ThinkingLevelInput{Value: level, Present: present}
+	if window, present := c.GetPostForm("context_window"); present {
+		if err := input.ContextWindow.UnmarshalJSON([]byte(window)); err != nil {
+			return input, "", err
+		}
+	}
 	header, err := c.FormFile("avatar_file")
 	if err != nil {
 		if errors.Is(err, http.ErrMissingFile) {

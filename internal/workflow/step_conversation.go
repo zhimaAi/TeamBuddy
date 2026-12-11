@@ -26,7 +26,7 @@ func sessionUUIDForRequest(taskUUID, requestID string) string {
 	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(taskUUID+":"+requestID)).String()
 }
 
-func (o *Orchestrator) existingRequest(ctx context.Context, taskUUID, stepUUID, requestID, displayPrompt, cliType, model string, thinking executor.ThinkingLevelInput) (string, error) {
+func (o *Orchestrator) existingRequest(ctx context.Context, taskUUID, stepUUID, requestID, displayPrompt, cliType, model string, thinking executor.ThinkingLevelInput, window executor.ContextWindowInput) (string, error) {
 	if strings.TrimSpace(requestID) == "" {
 		return "", nil
 	}
@@ -34,9 +34,10 @@ func (o *Orchestrator) existingRequest(ctx context.Context, taskUUID, stepUUID, 
 	model = strings.TrimSpace(model)
 	id := sessionUUIDForRequest(taskUUID, requestID)
 	var storedStep, storedPrompt, storedCLI, storedModel, storedThinking string
-	err := o.db.QueryRowContext(ctx, `SELECT step_uuid, cli_type, model_name, thinking_level,
+	var storedWindow int
+	err := o.db.QueryRowContext(ctx, `SELECT step_uuid, cli_type, model_name, thinking_level, context_window,
 		COALESCE((SELECT user_prompt FROM gt_task_progress WHERE session_uuid=s.uuid AND record_type='user_question' LIMIT 1),'')
-		FROM gt_cli_sessions s WHERE uuid=? AND task_uuid=?`, id, taskUUID).Scan(&storedStep, &storedCLI, &storedModel, &storedThinking, &storedPrompt)
+		FROM gt_cli_sessions s WHERE uuid=? AND task_uuid=?`, id, taskUUID).Scan(&storedStep, &storedCLI, &storedModel, &storedThinking, &storedWindow, &storedPrompt)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -44,7 +45,8 @@ func (o *Orchestrator) existingRequest(ctx context.Context, taskUUID, stepUUID, 
 		return "", err
 	}
 	if storedStep != stepUUID || strings.TrimSpace(storedPrompt) != strings.TrimSpace(displayPrompt) ||
-		(cliType != "" && cliType != storedCLI) || (model != "" && model != storedModel) || (thinking.Present && thinking.Value != storedThinking) {
+		(cliType != "" && cliType != storedCLI) || (model != "" && model != storedModel) || (thinking.Present && thinking.Value != storedThinking) ||
+		(window.Present && window.Value != storedWindow) {
 		return "", ErrRequestConflict
 	}
 	return id, nil

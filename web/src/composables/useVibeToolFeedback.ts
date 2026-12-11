@@ -20,47 +20,12 @@ export function showVibeToolOpenResult(result: VibeToolOpenResult, toolName: str
         ...(review ? [h(Button, { onClick: () => void review().catch(error => message.error(error.message)) },
           () => t('workflows.task.detail.codexReview'))] : []),
       ]),
-      cancelText: t('workflows.task.detail.qoderIDELater'),
+      cancelText: t('workflows.task.detail.qoderAppLater'),
       okText: t('workflows.task.detail.codexRecheck'),
       maskClosable: false,
       async onOk() {
         try { showVibeToolOpenResult(await retry(), toolName) }
         catch (error) { message.error(error instanceof Error ? error.message : t('workflows.task.detail.toolOpenFailed', { tool: toolName })) }
-      },
-    })
-    return
-  }
-  if (result.requiresIDEExit && result.retry) {
-    const retry = result.retry
-    let retrying = false
-    let closed = false
-    const dialog = Modal.confirm({
-      title: t('workflows.task.detail.qoderIDESetupTitle'),
-      content: t('workflows.task.detail.qoderIDESetupDescription'),
-      okText: t('workflows.task.detail.qoderIDEContinue'),
-      cancelText: t('workflows.task.detail.qoderIDELater'),
-      keyboard: false,
-      maskClosable: false,
-      onCancel() { closed = true },
-      onOk(close: () => void) {
-        if (retrying) return
-        retrying = true
-        dialog.update({ okButtonProps: { loading: true }, cancelButtonProps: { disabled: true } })
-        // 使用显式关闭回调，运行中保留弹窗，不以拒绝 Promise 制造未处理异常。
-        void retry().then(next => {
-          if (next.requiresIDEExit) {
-            message.warning(t('workflows.task.detail.qoderIDEStillRunning'))
-            return
-          }
-          closed = true
-          close()
-          showVibeToolOpenResult(next, toolName)
-        }).catch(error => {
-          message.error(error instanceof Error ? error.message : t('workflows.task.detail.toolOpenFailed', { tool: toolName }))
-        }).finally(() => {
-          retrying = false
-          if (!closed) dialog.update({ okButtonProps: { loading: false }, cancelButtonProps: { disabled: false } })
-        })
       },
     })
     return
@@ -75,8 +40,8 @@ export function showVibeToolOpenResult(result: VibeToolOpenResult, toolName: str
       maskClosable: false,
     })
   } else if (result.error && result.copied) {
-    message.warning(result.error.message + ' ' + t(result.guidanceKey ?? 'workflows.task.detail.qoderIDEPromptCopied'))
-  } else if (result.guidanceKey) message.info(t(result.guidanceKey))
+    message.warning(result.error.message + ' ' + t(result.guidanceKey ?? 'workflows.task.detail.qoderAppPromptCopied', { tool: toolName }))
+  } else if (result.guidanceKey) message.info(t(result.guidanceKey, { tool: toolName }))
   else if (result.opened) message.success(t('workflows.task.detail.toolOpened', { tool: toolName }))
   else if (result.copied) message.warning(t('workflows.task.detail.toolCopiedFallback', { tool: toolName }))
   else if (result.error) message.error(result.error.message)
@@ -126,7 +91,7 @@ function showAntigravityProjectSetup(initial: NonNullable<VibeToolOpenResult['an
     ]),
     okText: () => t(create() ? 'workflows.task.detail.antigravityAppSetup.addAndOpen'
       : 'workflows.task.detail.antigravityAppSetup.recheckAndOpen'),
-    cancelText: t('workflows.task.detail.qoderIDELater'),
+    cancelText: t('workflows.task.detail.qoderAppLater'),
     autoFocusButton: 'cancel',
     maskClosable: false,
     onCancel() { closed = true },

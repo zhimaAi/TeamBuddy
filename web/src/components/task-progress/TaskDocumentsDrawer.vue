@@ -1201,6 +1201,7 @@ function formatFileSize(size?: number) {
   justify-content: space-between;
   border-bottom: 1px solid #d9d9d9;
   padding: 16px 24px;
+  -webkit-app-region: no-drag;
 }
 .documents-header-actions {
   display: flex;
@@ -1278,8 +1279,8 @@ function formatFileSize(size?: number) {
 }
 .close-button {
   display: inline-flex;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
@@ -1289,6 +1290,7 @@ function formatFileSize(size?: number) {
   background: transparent;
   cursor: pointer;
   font-size: 20px;
+  -webkit-app-region: no-drag;
 }
 .close-button:hover,
 .close-button:focus-visible {

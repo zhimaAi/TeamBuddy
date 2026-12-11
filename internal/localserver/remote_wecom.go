@@ -1041,6 +1041,7 @@ type wecomCLIConfigResult struct {
 	CLICType      string
 	CLIModel      string
 	ThinkingLevel string
+	ContextWindow int
 	Workspace     string
 	Enabled       bool
 }
@@ -1048,8 +1049,8 @@ type wecomCLIConfigResult struct {
 func (w *wecomChannel) readChannelCLIConfig(ctx context.Context, channelType string) wecomCLIConfigResult {
 	var cfg wecomCLIConfigResult
 	_ = w.taskDB.QueryRowContext(ctx, `
-		SELECT cli_type, cli_model, thinking_level, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`, channelType).Scan(
-		&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.Workspace, &cfg.Enabled)
+		SELECT cli_type, cli_model, thinking_level, context_window, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`, channelType).Scan(
+		&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.ContextWindow, &cfg.Workspace, &cfg.Enabled)
 	return cfg
 }
 
@@ -1063,6 +1064,7 @@ func (w *wecomChannel) getCLIConfig(c *gin.Context) {
 		"cli_type":       cfg.CLICType,
 		"cli_model":      cfg.CLIModel,
 		"thinking_level": cfg.ThinkingLevel,
+		"context_window": cfg.ContextWindow,
 		"workspace":      workspace,
 		"enabled":        cfg.Enabled,
 	})
@@ -1071,6 +1073,7 @@ func (w *wecomChannel) getCLIConfig(c *gin.Context) {
 func (w *wecomChannel) saveCLIConfig(c *gin.Context) {
 	var req struct {
 		ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow executor.ContextWindowInput `json:"context_window"`
 		CLICType      string                      `json:"cli_type"`
 		CLIModel      string                      `json:"cli_model"`
 		Workspace     string                      `json:"workspace"`
@@ -1085,7 +1088,7 @@ func (w *wecomChannel) saveCLIConfig(c *gin.Context) {
 	req.Workspace = strings.TrimSpace(req.Workspace)
 
 	ctx := c.Request.Context()
-	level, err := resolveRemoteThinking(ctx, w.taskDB, ChannelTypeWecom, req.CLICType, req.CLIModel, req.Workspace, req.ThinkingLevel)
+	level, window, err := resolveRemoteModelOptions(ctx, w.taskDB, ChannelTypeWecom, req.CLICType, req.CLIModel, req.Workspace, req.ThinkingLevel, req.ContextWindow)
 	if err != nil {
 		i18n.LocalServerError(c, http.StatusBadRequest, err)
 		return
@@ -1096,16 +1099,17 @@ func (w *wecomChannel) saveCLIConfig(c *gin.Context) {
 		enabledInt = 1
 	}
 	_, err = w.taskDB.ExecContext(ctx, `
-		INSERT INTO gt_remote_channel_cli_configs (channel_type, cli_type, cli_model, thinking_level, workspace, enabled, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO gt_remote_channel_cli_configs (channel_type, cli_type, cli_model, thinking_level, context_window, workspace, enabled, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(channel_type) DO UPDATE SET
 			cli_type=excluded.cli_type,
 			cli_model=excluded.cli_model,
 			thinking_level=excluded.thinking_level,
+			context_window=excluded.context_window,
 			workspace=excluded.workspace,
 			enabled=excluded.enabled,
 			updated_at=excluded.updated_at`,
-		ChannelTypeWecom, req.CLICType, req.CLIModel, level, req.Workspace, enabledInt, now)
+		ChannelTypeWecom, req.CLICType, req.CLIModel, level, window, req.Workspace, enabledInt, now)
 	if err != nil {
 		i18n.Error(c, http.StatusInternalServerError, "remote_channel_cli_config_save_failed", "cli_config_save_failed")
 		return

@@ -69,6 +69,7 @@ interface CLIConfig {
   cli_type: string
   cli_model: string
   thinking_level?: string
+  context_window?: number
   workspace: string
   enabled: boolean
 }
@@ -96,6 +97,8 @@ const acknowledgeBusy = ref<string | null>(null)
 const cliConfigOpen = ref(false)
 const thinkingLevels = ref({ wechat: '', wecom: '', feishu: '', dingtalk: '' })
 const savedThinkingLevels = { ...thinkingLevels.value }
+const contextWindows = ref({ wechat: 0, wecom: 0, feishu: 0, dingtalk: 0 })
+const savedContextWindows = { ...contextWindows.value }
 const cliDiscoveryList = ref<CLIDiscoveryItem[]>([])
 const cliDiscoveryLoading = ref(false)
 const selectedCLItype = ref('')
@@ -344,7 +347,9 @@ async function loadCLIConfig() {
     selectedCLItype.value = response.cli_type
     selectedCLImodel.value = response.cli_model
     thinkingLevels.value.wechat = response.thinking_level || ''
+    contextWindows.value.wechat = response.context_window || 0
     savedThinkingLevels.wechat = thinkingLevels.value.wechat
+    savedContextWindows.wechat = contextWindows.value.wechat
     selectedWorkspace.value = response.workspace || ''
     cliConfigEnabled.value = response.enabled !== false
   } catch {
@@ -582,6 +587,7 @@ function closeWecomCLIconfig() {
   wecomSelectedCLItype.value = wecomCLITypeBackup
   wecomSelectedCLImodel.value = wecomCLIModelBackup
   thinkingLevels.value.wecom = savedThinkingLevels.wecom
+  contextWindows.value.wecom = savedContextWindows.wecom
   wecomSelectedWorkspace.value = wecomCLIWorkspaceBackup
   wecomCLIEnabled.value = wecomCLIEnabledBackup
   // UI-008: 从「连接」入口进来的引导流程，保存与跳过都要接着弹凭据配置弹窗
@@ -604,7 +610,9 @@ async function loadWecomCLIConfig() {
     wecomSelectedCLItype.value = response.cli_type || ''
     wecomSelectedCLImodel.value = response.cli_model || ''
     thinkingLevels.value.wecom = response.thinking_level || ''
+    contextWindows.value.wecom = response.context_window || 0
     savedThinkingLevels.wecom = thinkingLevels.value.wecom
+    savedContextWindows.wecom = contextWindows.value.wecom
     wecomSelectedWorkspace.value = response.workspace || ''
     wecomCLIEnabled.value = response.enabled !== false
   } catch {
@@ -628,6 +636,7 @@ async function saveWecomCLIconfig() {
       cli_type: wecomSelectedCLItype.value,
       cli_model: wecomSelectedCLImodel.value,
       thinking_level: thinkingLevels.value.wecom,
+      context_window: contextWindows.value.wecom,
       workspace: wecomSelectedWorkspace.value.trim(),
       enabled: wecomCLIEnabled.value,
     })
@@ -637,6 +646,7 @@ async function saveWecomCLIconfig() {
     wecomCLIWorkspaceBackup = wecomSelectedWorkspace.value
     wecomCLIEnabledBackup = wecomCLIEnabled.value
     savedThinkingLevels.wecom = thinkingLevels.value.wecom
+    savedContextWindows.wecom = contextWindows.value.wecom
     message.success(t('remoteChannels.cliConfigSaved'))
     closeWecomCLIconfig()
   } catch (error) {
@@ -941,7 +951,9 @@ async function loadFeishuCLIConfig() {
     feishuSelectedCLItype.value = response.cli_type || ''
     feishuSelectedCLImodel.value = response.cli_model || ''
     thinkingLevels.value.feishu = response.thinking_level || ''
+    contextWindows.value.feishu = response.context_window || 0
     savedThinkingLevels.feishu = thinkingLevels.value.feishu
+    savedContextWindows.feishu = contextWindows.value.feishu
     feishuSelectedWorkspace.value = response.workspace || ''
     feishuCLIEnabled.value = response.enabled !== false
   } catch {
@@ -966,6 +978,7 @@ function closeFeishuCLIconfig() {
   feishuSelectedCLItype.value = feishuCLITypeBackup
   feishuSelectedCLImodel.value = feishuCLIModelBackup
   thinkingLevels.value.feishu = savedThinkingLevels.feishu
+  contextWindows.value.feishu = savedContextWindows.feishu
   feishuSelectedWorkspace.value = feishuCLIWorkspaceBackup
   feishuCLIEnabled.value = feishuCLIEnabledBackup
   // UI-008: 从「连接」入口进来的引导流程，保存与跳过都要接着弹凭据配置弹窗
@@ -991,6 +1004,7 @@ async function saveFeishuCLIconfig() {
       cli_type: feishuSelectedCLItype.value,
       cli_model: feishuSelectedCLImodel.value,
       thinking_level: thinkingLevels.value.feishu,
+      context_window: contextWindows.value.feishu,
       workspace: feishuSelectedWorkspace.value.trim(),
       enabled: feishuCLIEnabled.value,
     })
@@ -1000,6 +1014,7 @@ async function saveFeishuCLIconfig() {
     feishuCLIWorkspaceBackup = feishuSelectedWorkspace.value
     feishuCLIEnabledBackup = feishuCLIEnabled.value
     savedThinkingLevels.feishu = thinkingLevels.value.feishu
+    savedContextWindows.feishu = contextWindows.value.feishu
     message.success(t('remoteChannels.cliConfigSaved'))
     closeFeishuCLIconfig()
   } catch (error) {
@@ -1177,7 +1192,9 @@ async function loadDingtalkCLIConfig() {
     dingtalkSelectedCLItype.value = response.cli_type || ''
     dingtalkSelectedCLImodel.value = response.cli_model || ''
     thinkingLevels.value.dingtalk = response.thinking_level || ''
+    contextWindows.value.dingtalk = response.context_window || 0
     savedThinkingLevels.dingtalk = thinkingLevels.value.dingtalk
+    savedContextWindows.dingtalk = contextWindows.value.dingtalk
     dingtalkSelectedWorkspace.value = response.workspace || ''
     dingtalkCLIEnabled.value = response.enabled !== false
   } catch {
@@ -1202,6 +1219,7 @@ function closeDingtalkCLIconfig() {
   dingtalkSelectedCLItype.value = dingtalkCLITypeBackup
   dingtalkSelectedCLImodel.value = dingtalkCLIModelBackup
   thinkingLevels.value.dingtalk = savedThinkingLevels.dingtalk
+  contextWindows.value.dingtalk = savedContextWindows.dingtalk
   dingtalkSelectedWorkspace.value = dingtalkCLIWorkspaceBackup
   dingtalkCLIEnabled.value = dingtalkCLIEnabledBackup
   // UI-008: 从「连接」入口进来的引导流程，保存与跳过都要接着弹凭据配置弹窗
@@ -1227,6 +1245,7 @@ async function saveDingtalkCLIconfig() {
       cli_type: dingtalkSelectedCLItype.value,
       cli_model: dingtalkSelectedCLImodel.value,
       thinking_level: thinkingLevels.value.dingtalk,
+      context_window: contextWindows.value.dingtalk,
       workspace: dingtalkSelectedWorkspace.value.trim(),
       enabled: dingtalkCLIEnabled.value,
     })
@@ -1236,6 +1255,7 @@ async function saveDingtalkCLIconfig() {
     dingtalkCLIWorkspaceBackup = dingtalkSelectedWorkspace.value
     dingtalkCLIEnabledBackup = dingtalkCLIEnabled.value
     savedThinkingLevels.dingtalk = thinkingLevels.value.dingtalk
+    savedContextWindows.dingtalk = contextWindows.value.dingtalk
     message.success(t('remoteChannels.cliConfigSaved'))
     closeDingtalkCLIconfig()
   } catch (error) {
@@ -1278,6 +1298,7 @@ function closeCLIconfig() {
   selectedCLItype.value = cliTypeBackup
   selectedCLImodel.value = cliModelBackup
   thinkingLevels.value.wechat = savedThinkingLevels.wechat
+  contextWindows.value.wechat = savedContextWindows.wechat
   selectedWorkspace.value = workspaceBackup
   cliConfigEnabled.value = cliEnabledBackup
   // UI-008: 从「连接」入口进来的引导流程，保存与跳过都要接着弹二维码扫码弹窗
@@ -1335,6 +1356,7 @@ async function saveCLIconfig() {
       cli_model: selectedCLImodel.value,
       workspace: selectedWorkspace.value.trim(),
       thinking_level: thinkingLevels.value.wechat,
+      context_window: contextWindows.value.wechat,
       enabled: cliConfigEnabled.value,
     })
     // IN-001: 保存成功时把当前值同步为备份，closeCLIconfig 还原时保留新值，卡片不会被覆盖回旧值
@@ -1344,6 +1366,7 @@ async function saveCLIconfig() {
     workspaceBackup = selectedWorkspace.value
     cliEnabledBackup = cliConfigEnabled.value
     savedThinkingLevels.wechat = thinkingLevels.value.wechat
+    savedContextWindows.wechat = contextWindows.value.wechat
     message.success(t('remoteChannels.cliConfigSaved'))
     closeCLIconfig()
   } catch (error) {
@@ -1380,10 +1403,10 @@ function skipCLIconfig() {
   closeCLIconfig()
 }
 
-const wechatThinking = useCliThinkingSelection(() => selectedCLItype.value, () => selectedCLImodel.value, toRef(thinkingLevels.value, 'wechat'))
-const wecomThinking = useCliThinkingSelection(() => wecomSelectedCLItype.value, () => wecomSelectedCLImodel.value, toRef(thinkingLevels.value, 'wecom'))
-const feishuThinking = useCliThinkingSelection(() => feishuSelectedCLItype.value, () => feishuSelectedCLImodel.value, toRef(thinkingLevels.value, 'feishu'))
-const dingtalkThinking = useCliThinkingSelection(() => dingtalkSelectedCLItype.value, () => dingtalkSelectedCLImodel.value, toRef(thinkingLevels.value, 'dingtalk'))
+const wechatThinking = useCliThinkingSelection(() => selectedCLItype.value, () => selectedCLImodel.value, toRef(thinkingLevels.value, 'wechat'), toRef(contextWindows.value, 'wechat'))
+const wecomThinking = useCliThinkingSelection(() => wecomSelectedCLItype.value, () => wecomSelectedCLImodel.value, toRef(thinkingLevels.value, 'wecom'), toRef(contextWindows.value, 'wecom'))
+const feishuThinking = useCliThinkingSelection(() => feishuSelectedCLItype.value, () => feishuSelectedCLImodel.value, toRef(thinkingLevels.value, 'feishu'), toRef(contextWindows.value, 'feishu'))
+const dingtalkThinking = useCliThinkingSelection(() => dingtalkSelectedCLItype.value, () => dingtalkSelectedCLImodel.value, toRef(thinkingLevels.value, 'dingtalk'), toRef(contextWindows.value, 'dingtalk'))
 
 watch(cliConfigOpen, open => { if (open) wechatThinking.resetThinkingDrafts() })
 watch(wecomCLIConfigOpen, open => { if (open) wecomThinking.resetThinkingDrafts() })
@@ -1746,7 +1769,10 @@ onUnmounted(() => {
 
         <!-- 模型选择 -->
         <div class="form-item">
-          <label for="wechat-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+          <div class="form-label-row">
+            <label for="wechat-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+            <CliModelReadButton :cli-type="selectedCLItype" channel-type="wechat" :disabled="cliConfigSaving" />
+          </div>
           <div class="cli-model-control">
             <a-select
               id="wechat-cli-model"
@@ -1769,9 +1795,8 @@ onUnmounted(() => {
                 </span>
               </template>
             </a-select>
-            <CliThinkingSelect v-if="cliConfigOpen && selectedCLItype && selectedCLImodel" v-model="thinkingLevels.wechat" channel-type="wechat" :cli-type="selectedCLItype" :model-name="selectedCLImodel" :disabled="cliConfigSaving" :popup-z-index="1200" compact />
+            <CliThinkingSelect v-if="cliConfigOpen && selectedCLItype && selectedCLImodel" v-model="thinkingLevels.wechat" v-model:context-window="contextWindows.wechat" channel-type="wechat" :cli-type="selectedCLItype" :model-name="selectedCLImodel" :disabled="cliConfigSaving" :popup-z-index="1200" compact />
           </div>
-          <CliModelReadButton :cli-type="selectedCLItype" channel-type="wechat" :disabled="cliConfigSaving" />
         </div>
 
         <!-- 工作区目录：兜底任务自动创建时使用的工作目录；留空使用默认 ~/goteams/wechat_workspace -->
@@ -1992,7 +2017,10 @@ onUnmounted(() => {
         </div>
 
         <div class="form-item">
-          <label for="wecom-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+          <div class="form-label-row">
+            <label for="wecom-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+            <CliModelReadButton :cli-type="wecomSelectedCLItype" channel-type="wecom" :disabled="wecomCLISaving" />
+          </div>
           <div class="cli-model-control">
             <a-select
               id="wecom-cli-model"
@@ -2016,9 +2044,8 @@ onUnmounted(() => {
                 </span>
               </template>
             </a-select>
-            <CliThinkingSelect v-if="wecomCLIConfigOpen && wecomSelectedCLItype && wecomSelectedCLImodel" v-model="thinkingLevels.wecom" channel-type="wecom" :cli-type="wecomSelectedCLItype" :model-name="wecomSelectedCLImodel" :disabled="wecomCLISaving" :popup-z-index="1200" compact />
+            <CliThinkingSelect v-if="wecomCLIConfigOpen && wecomSelectedCLItype && wecomSelectedCLImodel" v-model="thinkingLevels.wecom" v-model:context-window="contextWindows.wecom" channel-type="wecom" :cli-type="wecomSelectedCLItype" :model-name="wecomSelectedCLImodel" :disabled="wecomCLISaving" :popup-z-index="1200" compact />
           </div>
-          <CliModelReadButton :cli-type="wecomSelectedCLItype" channel-type="wecom" :disabled="wecomCLISaving" />
         </div>
 
         <!-- 工作区目录：兜底任务自动创建时使用的工作目录；留空使用默认 ~/goteams/wecom_workspace -->
@@ -2083,7 +2110,10 @@ onUnmounted(() => {
         </div>
 
         <div class="form-item">
-          <label for="feishu-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+          <div class="form-label-row">
+            <label for="feishu-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+            <CliModelReadButton :cli-type="feishuSelectedCLItype" channel-type="feishu" :disabled="feishuCLISaving" />
+          </div>
           <div class="cli-model-control">
             <a-select
               id="feishu-cli-model"
@@ -2107,9 +2137,8 @@ onUnmounted(() => {
                 </span>
               </template>
             </a-select>
-            <CliThinkingSelect v-if="feishuCLIConfigOpen && feishuSelectedCLItype && feishuSelectedCLImodel" v-model="thinkingLevels.feishu" channel-type="feishu" :cli-type="feishuSelectedCLItype" :model-name="feishuSelectedCLImodel" :disabled="feishuCLISaving" :popup-z-index="1200" compact />
+            <CliThinkingSelect v-if="feishuCLIConfigOpen && feishuSelectedCLItype && feishuSelectedCLImodel" v-model="thinkingLevels.feishu" v-model:context-window="contextWindows.feishu" channel-type="feishu" :cli-type="feishuSelectedCLItype" :model-name="feishuSelectedCLImodel" :disabled="feishuCLISaving" :popup-z-index="1200" compact />
           </div>
-          <CliModelReadButton :cli-type="feishuSelectedCLItype" channel-type="feishu" :disabled="feishuCLISaving" />
         </div>
 
         <!-- 工作区目录：兜底任务自动创建时使用的工作目录；留空使用默认 ~/goteams/feishu_workspace -->
@@ -2174,7 +2203,10 @@ onUnmounted(() => {
         </div>
 
         <div class="form-item">
-          <label for="dingtalk-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+          <div class="form-label-row">
+            <label for="dingtalk-cli-model" class="form-label">{{ t('remoteChannels.cliModel') }}</label>
+            <CliModelReadButton :cli-type="dingtalkSelectedCLItype" channel-type="dingtalk" :disabled="dingtalkCLISaving" />
+          </div>
           <div class="cli-model-control">
             <a-select
               id="dingtalk-cli-model"
@@ -2198,9 +2230,8 @@ onUnmounted(() => {
                 </span>
               </template>
             </a-select>
-            <CliThinkingSelect v-if="dingtalkCLIConfigOpen && dingtalkSelectedCLItype && dingtalkSelectedCLImodel" v-model="thinkingLevels.dingtalk" channel-type="dingtalk" :cli-type="dingtalkSelectedCLItype" :model-name="dingtalkSelectedCLImodel" :disabled="dingtalkCLISaving" :popup-z-index="1200" compact />
+            <CliThinkingSelect v-if="dingtalkCLIConfigOpen && dingtalkSelectedCLItype && dingtalkSelectedCLImodel" v-model="thinkingLevels.dingtalk" v-model:context-window="contextWindows.dingtalk" channel-type="dingtalk" :cli-type="dingtalkSelectedCLItype" :model-name="dingtalkSelectedCLImodel" :disabled="dingtalkCLISaving" :popup-z-index="1200" compact />
           </div>
-          <CliModelReadButton :cli-type="dingtalkSelectedCLItype" channel-type="dingtalk" :disabled="dingtalkCLISaving" />
         </div>
 
         <!-- 工作区目录：兜底任务自动创建时使用的工作目录；留空使用默认 ~/goteams/dingtalk_workspace -->
@@ -2310,6 +2341,9 @@ onUnmounted(() => {
 .channel-guide-link:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; border-radius: 2px; }
 .form-item { margin-bottom: 16px; }
 .form-label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: #262626; }
+.form-label-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
+.form-label-row .form-label { margin-bottom: 0; }
+.form-label-row :deep(.model-read-notice) { grid-column: 1 / -1; }
 /* S-UI001: CLI 类型下拉选项：左侧名称、右侧模型个数，与创建任务的 CLI 下拉保持一致 */
 .cli-select-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .cli-select-option__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

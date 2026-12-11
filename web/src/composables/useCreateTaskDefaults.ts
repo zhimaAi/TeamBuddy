@@ -9,6 +9,7 @@ export interface CreateTaskDefaults {
   execution_tool: string
   model_name: string
   thinking_level?: string
+  context_window?: number
   expert_group_uuid: string
   /** 是否同步 Agent 产出（团队任务配置里的勾选项）；默认开启并记住上次选择 */
   sync_agent_output: boolean
@@ -57,6 +58,7 @@ export function useCreateTaskDefaults() {
         execution_tool: typeof parsed.execution_tool === 'string' ? parsed.execution_tool : '',
         model_name: typeof parsed.model_name === 'string' ? parsed.model_name : '',
         thinking_level: typeof parsed.thinking_level === 'string' ? parsed.thinking_level : '',
+        context_window: typeof parsed.context_window === 'number' ? parsed.context_window : undefined,
         expert_group_uuid:
           typeof parsed.expert_group_uuid === 'string' ? parsed.expert_group_uuid : '',
         // 未记录过选择时默认勾选，与产品默认值保持一致
@@ -81,6 +83,7 @@ export function useCreateTaskDefaults() {
           execution_tool: defaults.execution_tool || '',
           model_name: defaults.model_name || '',
           thinking_level: defaults.thinking_level || '',
+          context_window: defaults.context_window,
           expert_group_uuid: defaults.expert_group_uuid || '',
           sync_agent_output: defaults.sync_agent_output !== false,
         }),

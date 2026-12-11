@@ -26,6 +26,7 @@ var (
 	ErrTaskTitleAndDescriptionRequired = errors.New("任务标题与任务描述不能同时为空")
 	ErrTaskContextLocked               = errors.New("任务已开始，不能修改流水线、关联项目或任务目录")
 	ErrPipelineSnapshotLocked          = errors.New("任务已经分配流水线，不能覆盖永久快照")
+	ErrStepExecutionConfigChanged      = errors.New("step_execution_config_changed")
 	ErrWorkDirRequired                 = errors.New("至少需要一个项目目录")
 	ErrWorkDirInvalid                  = errors.New("项目目录无效")
 	ErrWorkDirUnavailable              = errors.New("项目目录不存在或不是目录")
@@ -48,6 +49,7 @@ type SnapshotStep struct {
 	CLIType       string `json:"cli_type"`
 	ModelName     string `json:"model_name"`
 	ThinkingLevel string `json:"thinking_level"`
+	ContextWindow int    `json:"context_window,omitempty"`
 	SortOrder     int    `json:"sort_order"`
 }
 
@@ -97,6 +99,7 @@ type CreateInput struct {
 	ExecutionTool              string
 	ExecutionModel             string
 	ThinkingLevel              string
+	ContextWindow              int
 	// SyncAgentOutput 为指针：nil 表示沿用默认值（自动上报产出文件），
 	// 只有显式 false 才关闭该任务的产出文件自动上报。
 	SyncAgentOutput *bool
@@ -173,15 +176,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (taskUUID string, 
 	if err != nil {
 		return "", err
 	}
-	if in.ExecutionMode == ExecutionModeCLI {
-		if err := executor.ValidateThinkingLevel(ctx, in.ExecutionTool, in.ExecutionModel, workDirs[0], in.ThinkingLevel); err != nil {
-			return "", err
-		}
-	} else if in.ThinkingLevel != "" {
-		return "", executor.ErrThinkingInvalid
+	if err := validateExecutionModelOptions(ctx, in.ExecutionMode, in.ExecutionTool, in.ExecutionModel, workDirs[0], in.ThinkingLevel, in.ContextWindow); err != nil {
+		return "", err
 	}
 	for _, step := range in.Snapshot.Steps {
-		if err := executor.ValidateThinkingLevel(ctx, step.CLIType, step.ModelName, workDirs[0], step.ThinkingLevel); err != nil {
+		if err := executor.ValidateModelExecutionOptions(ctx, step.CLIType, step.ModelName, workDirs[0], step.ThinkingLevel, step.ContextWindow); err != nil {
 			return "", err
 		}
 	}
@@ -277,7 +276,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (taskUUID string, 
 		return "", fmt.Errorf("创建任务失败: %w", err)
 	}
 	if in.ExecutionMode == ExecutionModeVibeCoding {
-		if _, err = tx.ExecContext(ctx, `UPDATE gt_tasks SET vibe_coding_model=? WHERE uuid=?`, in.ExecutionModel, taskUUID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE gt_tasks SET vibe_coding_model=?, vibe_coding_thinking_level=?, vibe_coding_context_window=? WHERE uuid=?`, in.ExecutionModel, in.ThinkingLevel, in.ContextWindow, taskUUID); err != nil {
 			return "", err
 		}
 	}
@@ -316,11 +315,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (taskUUID string, 
 		stepKey := fmt.Sprintf("step-%02d", i+1)
 		_, err = tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 			(uuid, task_uuid, task_pipeline_snapshot_uuid, source_type, source_step_id, local_step_uuid, cloud_step_id,
-			 step_key, step_order, name, description, avatar, prompt_snapshot, cli_type, model_name, thinking_level, step_dir,
+			 step_key, step_order, name, description, avatar, prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir,
 			 status, execution_status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?)`,
 			stepUUID, taskUUID, snapshotUUID, in.Snapshot.SourceType, step.SourceStepID, step.LocalStepID, step.CloudStepID,
-			stepKey, i, step.Name, step.Description, step.Avatar, step.Prompt, step.CLIType, step.ModelName, step.ThinkingLevel, stepDirs[i], stepStatus, now, now)
+			stepKey, i, step.Name, step.Description, step.Avatar, step.Prompt, step.CLIType, step.ModelName, step.ThinkingLevel, step.ContextWindow, stepDirs[i], stepStatus, now, now)
 		if err != nil {
 			return "", fmt.Errorf("保存临时 Agent 编排失败: %w", err)
 		}
@@ -332,10 +331,10 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (taskUUID string, 
 		stepUUID := uuid.New().String()
 		if _, err = tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 			(uuid, task_uuid, task_pipeline_snapshot_uuid, source_type, step_key, step_order, name, description, avatar,
-			 prompt_snapshot, cli_type, model_name, thinking_level, step_dir, status, execution_status, execution_mode, created_at, updated_at)
-			VALUES (?, ?, '', ?, ?, 0, ?, '', '', '', ?, ?, ?, '', 'active', 'idle', ?, ?, ?)`,
+			 prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir, status, execution_status, execution_mode, created_at, updated_at)
+			VALUES (?, ?, '', ?, ?, 0, ?, '', '', '', ?, ?, ?, ?, '', 'active', 'idle', ?, ?, ?)`,
 			stepUUID, taskUUID, in.SourceType, CLIDirectStepKey, CLIDirectStepName, in.ExecutionTool,
-			in.ExecutionModel, in.ThinkingLevel, ExecutionModeCLI, now, now); err != nil {
+			in.ExecutionModel, in.ThinkingLevel, in.ContextWindow, ExecutionModeCLI, now, now); err != nil {
 			return "", fmt.Errorf("保存 CLI 直接执行步骤失败: %w", err)
 		}
 		currentStepUUID = stepUUID
@@ -584,7 +583,7 @@ func (s *Service) AssignPipelineSelection(ctx context.Context, taskUUID, selecte
 	}
 
 	for _, step := range snapshot.Steps {
-		if err := executor.ValidateThinkingLevel(ctx, step.CLIType, step.ModelName, workDir, step.ThinkingLevel); err != nil {
+		if err := executor.ValidateModelExecutionOptions(ctx, step.CLIType, step.ModelName, workDir, step.ThinkingLevel, step.ContextWindow); err != nil {
 			return err
 		}
 	}
@@ -633,12 +632,12 @@ func (s *Service) AssignPipelineSelection(ctx context.Context, taskUUID, selecte
 		stepUUID := uuid.NewString()
 		if _, err = tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 			(uuid, task_uuid, task_pipeline_snapshot_uuid, source_type, source_step_id, local_step_uuid, cloud_step_id,
-			 step_key, step_order, name, description, avatar, prompt_snapshot, cli_type, model_name, thinking_level, step_dir,
+			 step_key, step_order, name, description, avatar, prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir,
 			 status, execution_status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'idle', ?, ?)`, stepUUID, taskUUID,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'idle', ?, ?)`, stepUUID, taskUUID,
 			snapshotUUID, snapshot.SourceType, step.SourceStepID, step.LocalStepID, step.CloudStepID,
 			fmt.Sprintf("step-%02d", i+1), i, step.Name, step.Description, step.Avatar, step.Prompt,
-			step.CLIType, step.ModelName, step.ThinkingLevel, stepDirs[i], now, now); err != nil {
+			step.CLIType, step.ModelName, step.ThinkingLevel, step.ContextWindow, stepDirs[i], now, now); err != nil {
 			return err
 		}
 	}
@@ -664,7 +663,7 @@ func (s *Service) AssignPipelineSelection(ctx context.Context, taskUUID, selecte
 
 // AssignVibeCoding assigns the task to an external editor without starting the
 // internal workflow. start only moves the board status to active.
-func (s *Service) AssignVibeCoding(ctx context.Context, taskUUID, tool, model string, start bool) error {
+func (s *Service) AssignVibeCoding(ctx context.Context, taskUUID, tool, model string, start bool, thinking executor.ThinkingLevelInput, window executor.ContextWindowInput) error {
 	model = strings.TrimSpace(model)
 	tool = strings.ToLower(strings.TrimSpace(tool))
 	if err := ValidateExecutionAssignment(ExecutionModeVibeCoding, tool, ""); err != nil {
@@ -673,9 +672,9 @@ func (s *Service) AssignVibeCoding(ctx context.Context, taskUUID, tool, model st
 	if err := ValidateVibeModel(tool, model); err != nil {
 		return err
 	}
-	var mode, existingTool, status, pipelineUUID, snapshotUUID, currentStep string
-	err := s.db.QueryRowContext(ctx, `SELECT execution_mode, execution_tool, status, selected_pipeline_uuid, pipeline_snapshot_uuid, current_step_uuid
-		FROM gt_tasks WHERE uuid=?`, taskUUID).Scan(&mode, &existingTool, &status, &pipelineUUID, &snapshotUUID, &currentStep)
+	var mode, existingTool, status, pipelineUUID, snapshotUUID, currentStep, workDir string
+	err := s.db.QueryRowContext(ctx, `SELECT execution_mode, execution_tool, status, selected_pipeline_uuid, pipeline_snapshot_uuid, current_step_uuid, work_dir
+		FROM gt_tasks WHERE uuid=?`, taskUUID).Scan(&mode, &existingTool, &status, &pipelineUUID, &snapshotUUID, &currentStep, &workDir)
 	if err == sql.ErrNoRows {
 		return ErrNotFound
 	}
@@ -691,13 +690,20 @@ func (s *Service) AssignVibeCoding(ctx context.Context, taskUUID, tool, model st
 	if start && status == "done" {
 		return fmt.Errorf("已完成任务不能重新启动")
 	}
+	if mode == "" || thinking.Present || window.Present {
+		if err := validateExecutionModelOptions(ctx, ExecutionModeVibeCoding, tool, model, workDir, thinking.Value, window.Value); err != nil {
+			return err
+		}
+	}
 	nextStatus := status
 	if start {
 		nextStatus = "active"
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE gt_tasks SET execution_mode=?, execution_tool=?, vibe_coding_model=CASE WHEN execution_mode='' THEN ? ELSE vibe_coding_model END, status=?, updated_at=?
+	result, err := s.db.ExecContext(ctx, `UPDATE gt_tasks SET execution_mode=?, execution_tool=?, vibe_coding_model=CASE WHEN execution_mode='' THEN ? ELSE vibe_coding_model END,
+		vibe_coding_thinking_level=CASE WHEN execution_mode='' THEN ? ELSE vibe_coding_thinking_level END,
+		vibe_coding_context_window=CASE WHEN execution_mode='' THEN ? ELSE vibe_coding_context_window END, status=?, updated_at=?
 		WHERE uuid=? AND execution_mode IN ('', 'vibe_coding') AND selected_pipeline_uuid='' AND pipeline_snapshot_uuid='' AND current_step_uuid=''`,
-		ExecutionModeVibeCoding, tool, model, nextStatus, time.Now().UnixMilli(), taskUUID)
+		ExecutionModeVibeCoding, tool, model, thinking.Value, window.Value, nextStatus, time.Now().UnixMilli(), taskUUID)
 	if err != nil {
 		return err
 	}
@@ -715,7 +721,7 @@ func (s *Service) AssignVibeCoding(ctx context.Context, taskUUID, tool, model st
 // both the pipeline and the Agent orchestration: it records the chosen runtime on
 // the implicit step, moves the board status to active, and waits for the user's
 // first instruction instead of starting a session.
-func (s *Service) AssignCLI(ctx context.Context, taskUUID, cliType, modelName string, start bool, selection ...executor.ThinkingLevelInput) error {
+func (s *Service) AssignCLI(ctx context.Context, taskUUID, cliType, modelName string, start bool, thinking executor.ThinkingLevelInput, contextWindow executor.ContextWindowInput) error {
 	cliType = strings.ToLower(strings.TrimSpace(cliType))
 	modelName = strings.TrimSpace(modelName)
 	if err := ValidateExecutionTarget(ExecutionModeCLI, cliType, "", ""); err != nil {
@@ -724,16 +730,14 @@ func (s *Service) AssignCLI(ctx context.Context, taskUUID, cliType, modelName st
 	if err := ValidateCLITarget(cliType, modelName); err != nil {
 		return err
 	}
-	var thinking executor.ThinkingLevelInput
-	if len(selection) > 0 {
-		thinking = selection[0]
-	}
 	var previousCLI, previousModel, previousLevel, workDir string
-	if err := s.db.QueryRowContext(ctx, `SELECT t.work_dir, COALESCE(s.cli_type,''), COALESCE(s.model_name,''), COALESCE(s.thinking_level,'') FROM gt_tasks t LEFT JOIN gt_task_steps s ON s.task_uuid=t.uuid AND s.step_key=? WHERE t.uuid=?`, CLIDirectStepKey, taskUUID).Scan(&workDir, &previousCLI, &previousModel, &previousLevel); err != nil {
+	var previousWindow int
+	if err := s.db.QueryRowContext(ctx, `SELECT t.work_dir, COALESCE(s.cli_type,''), COALESCE(s.model_name,''), COALESCE(s.thinking_level,''), COALESCE(s.context_window,0) FROM gt_tasks t LEFT JOIN gt_task_steps s ON s.task_uuid=t.uuid AND s.step_key=? WHERE t.uuid=?`, CLIDirectStepKey, taskUUID).Scan(&workDir, &previousCLI, &previousModel, &previousLevel, &previousWindow); err != nil {
 		return err
 	}
 	level := executor.ResolveThinkingLevel(thinking, cliType, modelName, previousCLI, previousModel, previousLevel)
-	if err := executor.ValidateThinkingLevel(ctx, cliType, modelName, workDir, level); err != nil {
+	window := executor.ResolveContextWindow(contextWindow, cliType, modelName, previousCLI, previousModel, previousWindow)
+	if err := executor.ValidateModelExecutionOptions(ctx, cliType, modelName, workDir, level, window); err != nil {
 		return err
 	}
 	var mode, status, pipelineUUID, snapshotUUID, currentStep, expertSnapshotUUID string
@@ -778,17 +782,17 @@ func (s *Service) AssignCLI(ctx context.Context, taskUUID, cliType, modelName st
 		if stepKey != CLIDirectStepKey {
 			return ErrExecutionModeConflict
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE gt_task_steps SET cli_type=?, model_name=?, thinking_level=?, execution_mode=?, status='active', updated_at=?
-			WHERE task_uuid=? AND uuid=?`, cliType, modelName, level, ExecutionModeCLI, now, taskUUID, stepUUID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE gt_task_steps SET cli_type=?, model_name=?, thinking_level=?, context_window=?, execution_mode=?, status='active', updated_at=?
+			WHERE task_uuid=? AND uuid=?`, cliType, modelName, level, window, ExecutionModeCLI, now, taskUUID, stepUUID); err != nil {
 			return fmt.Errorf("更新 CLI 直接执行步骤失败: %w", err)
 		}
 	} else {
 		stepUUID = uuid.New().String()
 		if _, err = tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 			(uuid, task_uuid, task_pipeline_snapshot_uuid, source_type, step_key, step_order, name, description, avatar,
-			 prompt_snapshot, cli_type, model_name, thinking_level, step_dir, status, execution_status, execution_mode, created_at, updated_at)
-			VALUES (?, ?, '', 'local', ?, 0, ?, '', '', '', ?, ?, ?, '', 'active', 'idle', ?, ?, ?)`,
-			stepUUID, taskUUID, CLIDirectStepKey, CLIDirectStepName, cliType, modelName, level,
+			 prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir, status, execution_status, execution_mode, created_at, updated_at)
+			VALUES (?, ?, '', 'local', ?, 0, ?, '', '', '', ?, ?, ?, ?, '', 'active', 'idle', ?, ?, ?)`,
+			stepUUID, taskUUID, CLIDirectStepKey, CLIDirectStepName, cliType, modelName, level, window,
 			ExecutionModeCLI, now, now); err != nil {
 			return fmt.Errorf("保存 CLI 直接执行步骤失败: %w", err)
 		}

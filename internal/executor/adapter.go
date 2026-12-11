@@ -112,6 +112,7 @@ type RunOptions struct {
 	WorkDir       string            // working directory
 	ModelProfile  string            //Model name
 	ThinkingLevel string            // 模型目录预检后的原生档位，空值不覆盖
+	ContextWindow int               // 上下文窗口 token 数，0 不覆盖
 	ExtraArgs     []string          // Additional command line parameters
 	EnvVars       map[string]string // environment variables
 	// PresetSessionID 是首轮由调用方指定的会话 ID。续跑仍走 ResumeOptions.ExternalSessionID。

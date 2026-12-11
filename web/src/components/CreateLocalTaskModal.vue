@@ -35,7 +35,7 @@ import type { Pipeline, TaskExecutionMode } from '@/types/pipeline'
 import type { LocalProject } from '@/types/project'
 import type { CloudWorkItem } from '@/types/workitem'
 import { useAppI18n } from '@/i18n'
-import { cliModelFamily } from '@/utils/cliModelOptions'
+import { cliModelFamily, isQoderCLI } from '@/utils/cliModelOptions'
 import WorkDirectoryPicker from '@/components/WorkDirectoryPicker.vue'
 
 const { t } = useAppI18n()
@@ -85,6 +85,7 @@ const form = reactive({
   execution_tool: '',
   model_name: '',
   thinking_level: '',
+  context_window: 0,
 	expert_group_uuid: '',
   project_uuid: '',
   child_project_uuids: [] as string[],
@@ -175,6 +176,7 @@ function reset() {
     execution_tool: '',
     model_name: '',
     thinking_level: '',
+    context_window: 0,
 	  expert_group_uuid: '',
     project_uuid: '',
     child_project_uuids: [],
@@ -253,6 +255,10 @@ function applyCreateTaskDefaults() {
     form.execution_tool = defaults.execution_tool
     form.model_name = supportsVibeModel(defaults.execution_tool)
       ? readRecentVibeModels()[defaults.execution_tool] ?? defaults.model_name ?? '' : ''
+    if (isQoderCLI(form.execution_tool) && form.model_name === defaults.model_name) {
+      form.thinking_level = defaults.thinking_level || ''
+      form.context_window = defaults.context_window || 0
+    }
   } else if (
     executionMode === 'cli' &&
     defaults.execution_tool &&
@@ -262,6 +268,7 @@ function applyCreateTaskDefaults() {
     form.execution_tool = defaults.execution_tool
     form.model_name = defaults.model_name
     form.thinking_level = defaults.thinking_level || ''
+    form.context_window = defaults.context_window || 0
   }
 }
 
@@ -277,7 +284,8 @@ function applyExecutionSelection(selection: ExecutionModeSelection) {
   form.expert_group_uuid = selection.expertGroupUuid
   form.execution_tool = selection.tool
   form.model_name = selection.modelName
-  form.thinking_level = selection.mode === 'cli' ? selection.thinkingLevel || '' : ''
+  form.thinking_level = selection.thinkingLevel || ''
+  form.context_window = selection.contextWindow || 0
 }
 
 function handleWorkDirSelect(dir: string) {
@@ -336,7 +344,8 @@ async function create() {
       execution_mode: form.execution_mode || undefined,
       execution_tool: form.execution_tool || undefined,
       model_name: form.model_name || undefined,
-      thinking_level: form.execution_mode === 'cli' ? form.thinking_level : undefined,
+      thinking_level: form.thinking_level || undefined,
+      context_window: form.context_window || undefined,
 	  expert_group_uuid: form.expert_group_uuid || undefined,
       project_uuid: form.project_uuid || undefined,
       child_project_uuids: form.child_project_uuids,
@@ -368,6 +377,7 @@ async function create() {
       execution_tool: form.execution_tool,
       model_name: form.model_name,
       thinking_level: form.thinking_level,
+      context_window: form.context_window,
       expert_group_uuid: form.expert_group_uuid,
       // 本弹窗没有「同步 Agent 产出」选项，沿用上次在团队任务配置里的选择
       sync_agent_output: getCreateTaskDefaults().sync_agent_output,
@@ -798,6 +808,7 @@ watch(
       :initial-cli-type="form.execution_mode === 'cli' ? form.execution_tool : ''"
       :initial-model-name="form.model_name"
       :initial-thinking-level="form.thinking_level"
+      :initial-context-window="form.context_window"
       :initial-vibe-tool="form.execution_mode === 'vibe_coding' ? form.execution_tool : ''"
       @selected="applyExecutionSelection"
     />

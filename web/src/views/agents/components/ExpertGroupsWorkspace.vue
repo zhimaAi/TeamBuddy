@@ -337,7 +337,7 @@ function toggleMemberSelection(memberUuid: string) {
     : [...selectedMemberUuids.value, memberUuid]
 }
 
-async function applyBatchConfiguration(payload: { cliType: string; modelName: string; thinkingLevel?: string }) {
+async function applyBatchConfiguration(payload: { cliType: string; modelName: string; thinkingLevel?: string; contextWindow?: number }) {
   if (!selectedGroup.value || !selectedMemberUuids.value.length || batchSaving.value) return
   const groupUuid = selectedGroup.value.uuid
   const memberUuids = [...selectedMemberUuids.value]
@@ -351,6 +351,7 @@ async function applyBatchConfiguration(payload: { cliType: string; modelName: st
         cli_type: payload.cliType,
         model_name: payload.modelName,
         thinking_level: payload.thinkingLevel,
+        context_window: payload.contextWindow,
       },
     )
     store.upsert(updated)

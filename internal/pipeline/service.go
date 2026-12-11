@@ -31,6 +31,7 @@ type Step struct {
 	CLIType       string `json:"cli_type"`
 	ModelName     string `json:"model_name"`
 	ThinkingLevel string `json:"thinking_level"`
+	ContextWindow int    `json:"context_window"`
 	CloudStepID   string `json:"cloud_step_id"`
 	CreatedAt     int64  `json:"created_at"`
 	UpdatedAt     int64  `json:"updated_at"`
@@ -64,6 +65,7 @@ type StepInput struct {
 	CLIType       string                      `json:"cli_type"`
 	ModelName     string                      `json:"model_name"`
 	ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+	ContextWindow executor.ContextWindowInput `json:"context_window"`
 }
 
 type BatchStepExecutionInput struct {
@@ -71,6 +73,7 @@ type BatchStepExecutionInput struct {
 	CLIType       string                      `json:"cli_type"`
 	ModelName     string                      `json:"model_name"`
 	ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+	ContextWindow executor.ContextWindowInput `json:"context_window"`
 }
 
 type CloudPipeline struct {
@@ -232,10 +235,10 @@ func (s *Service) Copy(ctx context.Context, pipelineUUID string) (*Pipeline, err
 	for _, step := range source.Steps {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO gt_pipeline_steps
-			(uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			uuid.NewString(), copiedUUID, step.SortOrder, step.Name, step.Description, step.Avatar,
-			step.Prompt, step.CLIType, step.ModelName, step.ThinkingLevel, now, now); err != nil {
+			step.Prompt, step.CLIType, step.ModelName, step.ThinkingLevel, step.ContextWindow, now, now); err != nil {
 			return nil, fmt.Errorf("复制 Agent 编排失败: %w", err)
 		}
 	}
@@ -302,7 +305,7 @@ func (s *Service) Delete(ctx context.Context, pipelineUUID string) error {
 }
 
 func (s *Service) AddStep(ctx context.Context, pipelineUUID string, input StepInput) (*Step, error) {
-	if err := executor.ValidateThinkingLevel(ctx, input.CLIType, input.ModelName, "", input.ThinkingLevel.Value); err != nil {
+	if err := executor.ValidateModelExecutionOptions(ctx, input.CLIType, input.ModelName, "", input.ThinkingLevel.Value, input.ContextWindow.Value); err != nil {
 		return nil, err
 	}
 	if err := validateStepInput(input); err != nil {
@@ -328,10 +331,10 @@ func (s *Service) AddStep(ctx context.Context, pipelineUUID string, input StepIn
 	now := time.Now().UnixMilli()
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO gt_pipeline_steps
-		(uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, pipelineUUID, order, strings.TrimSpace(input.Name), strings.TrimSpace(input.Description), strings.TrimSpace(input.Avatar),
-		strings.TrimSpace(input.Prompt), strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), input.ThinkingLevel.Value, now, now)
+		strings.TrimSpace(input.Prompt), strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), input.ThinkingLevel.Value, input.ContextWindow.Value, now, now)
 	if err != nil {
 		return nil, fmt.Errorf("创建 Agent 编排失败: %w", err)
 	}
@@ -357,18 +360,20 @@ func (s *Service) UpdateStep(ctx context.Context, pipelineUUID, stepUUID string,
 		return nil, ErrStepNotFound
 	}
 	level := executor.ResolveThinkingLevel(input.ThinkingLevel, input.CLIType, input.ModelName, previous.CLIType, previous.ModelName, previous.ThinkingLevel)
-	if input.ThinkingLevel.Present || level != previous.ThinkingLevel || input.CLIType != previous.CLIType || input.ModelName != previous.ModelName {
-		if err := executor.ValidateThinkingLevel(ctx, input.CLIType, input.ModelName, "", level); err != nil {
+	window := executor.ResolveContextWindow(input.ContextWindow, input.CLIType, input.ModelName, previous.CLIType, previous.ModelName, previous.ContextWindow)
+	if input.ThinkingLevel.Present || input.ContextWindow.Present || level != previous.ThinkingLevel || window != previous.ContextWindow || input.CLIType != previous.CLIType || input.ModelName != previous.ModelName {
+		if err := executor.ValidateModelExecutionOptions(ctx, input.CLIType, input.ModelName, "", level, window); err != nil {
 			return nil, err
 		}
 	}
 	input.ThinkingLevel.Value = level
+	input.ContextWindow.Value = window
 	if _, ok := DefaultStore().Get(pipelineUUID); ok {
-		step, err := DefaultStore().UpdateStep(pipelineUUID, stepUUID, input.CLIType, input.ModelName, input.ThinkingLevel)
+		step, err := DefaultStore().UpdateStep(pipelineUUID, stepUUID, input.CLIType, input.ModelName, input.ThinkingLevel, input.ContextWindow)
 		if err != nil {
 			return nil, err
 		}
-		if err = s.saveCloudStepExecution(ctx, pipelineUUID, step.UUID, step.CLIType, step.ModelName, step.ThinkingLevel); err != nil {
+		if err = s.saveCloudStepExecution(ctx, pipelineUUID, step.UUID, step.CLIType, step.ModelName, step.ThinkingLevel, step.ContextWindow); err != nil {
 			return nil, err
 		}
 		return step, nil
@@ -388,8 +393,8 @@ func (s *Service) UpdateStep(ctx context.Context, pipelineUUID, stepUUID string,
 			return nil, fmt.Errorf("云端 Agent 编排必须配置 CLI 和模型")
 		}
 		result, updateErr := s.db.ExecContext(ctx, `
-			UPDATE gt_pipeline_steps SET cli_type = ?, model_name = ?, thinking_level = ?, updated_at = ?
-			WHERE uuid = ? AND pipeline_uuid = ?`, input.CLIType, input.ModelName, level, time.Now().UnixMilli(), stepUUID, pipelineUUID)
+			UPDATE gt_pipeline_steps SET cli_type = ?, model_name = ?, thinking_level = ?, context_window = ?, updated_at = ?
+			WHERE uuid = ? AND pipeline_uuid = ?`, input.CLIType, input.ModelName, level, window, time.Now().UnixMilli(), stepUUID, pipelineUUID)
 		if updateErr != nil {
 			return nil, fmt.Errorf("更新云端 Agent 编排执行配置失败: %w", updateErr)
 		}
@@ -403,11 +408,11 @@ func (s *Service) UpdateStep(ctx context.Context, pipelineUUID, stepUUID string,
 	}
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE gt_pipeline_steps
-		SET name = ?, description = ?, avatar = ?, prompt = ?, cli_type = ?, model_name = ?, thinking_level = ?, updated_at = ?
+		SET name = ?, description = ?, avatar = ?, prompt = ?, cli_type = ?, model_name = ?, thinking_level = ?, context_window = ?, updated_at = ?
 		WHERE uuid = ? AND pipeline_uuid = ?
 		  AND EXISTS (SELECT 1 FROM gt_pipelines p WHERE p.uuid = gt_pipeline_steps.pipeline_uuid AND p.source_type = 'local')`,
 		strings.TrimSpace(input.Name), strings.TrimSpace(input.Description), strings.TrimSpace(input.Avatar), strings.TrimSpace(input.Prompt),
-		strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), level, time.Now().UnixMilli(), stepUUID, pipelineUUID)
+		strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), level, window, time.Now().UnixMilli(), stepUUID, pipelineUUID)
 	if err != nil {
 		return nil, fmt.Errorf("更新 Agent 编排失败: %w", err)
 	}
@@ -425,17 +430,27 @@ func (s *Service) BatchUpdateStepExecution(ctx context.Context, pipelineUUID str
 	if err != nil {
 		return nil, err
 	}
-	levels := make(map[string]string)
+	type modelParameters struct {
+		level  string
+		window int
+	}
+	parameters := make(map[string]modelParameters)
+	validated := make(map[modelParameters]bool)
 	for _, step := range pipe.Steps {
 		level := executor.ResolveThinkingLevel(input.ThinkingLevel, input.CLIType, input.ModelName, step.CLIType, step.ModelName, step.ThinkingLevel)
+		window := executor.ResolveContextWindow(input.ContextWindow, input.CLIType, input.ModelName, step.CLIType, step.ModelName, step.ContextWindow)
 		for _, id := range input.StepUUIDs {
 			if id != step.UUID {
 				continue
 			}
-			if err := executor.ValidateThinkingLevel(ctx, input.CLIType, input.ModelName, "", level); err != nil {
-				return nil, err
+			config := modelParameters{level, window}
+			if !validated[config] {
+				if err := executor.ValidateModelExecutionOptions(ctx, input.CLIType, input.ModelName, "", level, window); err != nil {
+					return nil, err
+				}
+				validated[config] = true
 			}
-			levels[id] = level
+			parameters[id] = config
 		}
 	}
 	pipelineUUID = strings.TrimSpace(pipelineUUID)
@@ -469,7 +484,7 @@ func (s *Service) BatchUpdateStepExecution(ctx context.Context, pipelineUUID str
 	}
 
 	if _, ok := DefaultStore().Get(pipelineUUID); ok {
-		updated, err := DefaultStore().BatchUpdateStepExecution(pipelineUUID, stepUUIDs, input.CLIType, input.ModelName, input.ThinkingLevel)
+		updated, err := DefaultStore().BatchUpdateStepExecution(pipelineUUID, stepUUIDs, input.CLIType, input.ModelName, input.ThinkingLevel, input.ContextWindow)
 		if err != nil {
 			return nil, err
 		}
@@ -481,7 +496,7 @@ func (s *Service) BatchUpdateStepExecution(ctx context.Context, pipelineUUID str
 			if _, keep := selected[step.UUID]; !keep {
 				continue
 			}
-			if err = s.saveCloudStepExecution(ctx, pipelineUUID, step.UUID, step.CLIType, step.ModelName, step.ThinkingLevel); err != nil {
+			if err = s.saveCloudStepExecution(ctx, pipelineUUID, step.UUID, step.CLIType, step.ModelName, step.ThinkingLevel, step.ContextWindow); err != nil {
 				return nil, err
 			}
 		}
@@ -530,8 +545,8 @@ func (s *Service) BatchUpdateStepExecution(ctx context.Context, pipelineUUID str
 	now := time.Now().UnixMilli()
 	for _, stepUUID := range stepUUIDs {
 		result, err := tx.ExecContext(ctx, `
-			UPDATE gt_pipeline_steps SET cli_type = ?, model_name = ?, thinking_level = ?, updated_at = ?
-			WHERE uuid = ? AND pipeline_uuid = ?`, input.CLIType, input.ModelName, levels[stepUUID], now, stepUUID, pipelineUUID)
+			UPDATE gt_pipeline_steps SET cli_type = ?, model_name = ?, thinking_level = ?, context_window = ?, updated_at = ?
+			WHERE uuid = ? AND pipeline_uuid = ?`, input.CLIType, input.ModelName, parameters[stepUUID].level, parameters[stepUUID].window, now, stepUUID, pipelineUUID)
 		if err != nil {
 			return nil, fmt.Errorf("批量配置 Agent 失败: %w", err)
 		}
@@ -618,7 +633,7 @@ func (s *Service) ReorderSteps(ctx context.Context, pipelineUUID string, ids []s
 
 func (s *Service) listSteps(ctx context.Context, pipelineUUID string) ([]Step, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, cloud_step_id, created_at, updated_at
+		SELECT uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, cloud_step_id, created_at, updated_at
 		FROM gt_pipeline_steps WHERE pipeline_uuid = ? ORDER BY sort_order, created_at, rowid`, pipelineUUID)
 	if err != nil {
 		return nil, fmt.Errorf("查询 Agent 编排失败: %w", err)
@@ -627,7 +642,7 @@ func (s *Service) listSteps(ctx context.Context, pipelineUUID string) ([]Step, e
 	items := make([]Step, 0)
 	for rows.Next() {
 		var item Step
-		if err := rows.Scan(&item.UUID, &item.PipelineUUID, &item.SortOrder, &item.Name, &item.Description, &item.Avatar, &item.Prompt, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.CloudStepID, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.UUID, &item.PipelineUUID, &item.SortOrder, &item.Name, &item.Description, &item.Avatar, &item.Prompt, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.ContextWindow, &item.CloudStepID, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("读取 Agent 编排失败: %w", err)
 		}
 		items = append(items, item)
@@ -638,10 +653,10 @@ func (s *Service) listSteps(ctx context.Context, pipelineUUID string) ([]Step, e
 func (s *Service) getStep(ctx context.Context, pipelineUUID, stepUUID string) (*Step, error) {
 	var item Step
 	err := s.db.QueryRowContext(ctx, `
-		SELECT uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, cloud_step_id, created_at, updated_at
+		SELECT uuid, pipeline_uuid, sort_order, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, cloud_step_id, created_at, updated_at
 		FROM gt_pipeline_steps WHERE uuid = ? AND pipeline_uuid = ?`, stepUUID, pipelineUUID).Scan(
 		&item.UUID, &item.PipelineUUID, &item.SortOrder, &item.Name, &item.Description, &item.Avatar, &item.Prompt,
-		&item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.CloudStepID, &item.CreatedAt, &item.UpdatedAt,
+		&item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.ContextWindow, &item.CloudStepID, &item.CreatedAt, &item.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, ErrStepNotFound
@@ -707,16 +722,16 @@ func (s *Service) SyncCloud(ctx context.Context, sourceKey string, items []Cloud
 	return pipes, nil
 }
 
-func (s *Service) saveCloudStepExecution(ctx context.Context, pipelineUUID, stepUUID, cliType, modelName, thinkingLevel string) error {
+func (s *Service) saveCloudStepExecution(ctx context.Context, pipelineUUID, stepUUID, cliType, modelName, thinkingLevel string, window int) error {
 	if s.db == nil {
 		return nil
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO gt_cloud_pipeline_step_execution
-		(pipeline_uuid, step_uuid, cli_type, model_name, thinking_level, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+		(pipeline_uuid, step_uuid, cli_type, model_name, thinking_level, context_window, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(pipeline_uuid, step_uuid) DO UPDATE SET
-			cli_type=excluded.cli_type, model_name=excluded.model_name, thinking_level=excluded.thinking_level, updated_at=excluded.updated_at`,
-		strings.TrimSpace(pipelineUUID), strings.TrimSpace(stepUUID), strings.TrimSpace(cliType), strings.TrimSpace(modelName), thinkingLevel, time.Now().UnixMilli())
+			cli_type=excluded.cli_type, model_name=excluded.model_name, thinking_level=excluded.thinking_level, context_window=excluded.context_window, updated_at=excluded.updated_at`,
+		strings.TrimSpace(pipelineUUID), strings.TrimSpace(stepUUID), strings.TrimSpace(cliType), strings.TrimSpace(modelName), thinkingLevel, window, time.Now().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("保存云端流水线执行配置失败: %w", err)
 	}
@@ -727,7 +742,7 @@ func (s *Service) overlayCloudStepExecution(ctx context.Context, pipe *Pipeline)
 	if s.db == nil || pipe == nil {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT step_uuid, cli_type, model_name, thinking_level FROM gt_cloud_pipeline_step_execution WHERE pipeline_uuid=?`, pipe.UUID)
+	rows, err := s.db.QueryContext(ctx, `SELECT step_uuid, cli_type, model_name, thinking_level, context_window FROM gt_cloud_pipeline_step_execution WHERE pipeline_uuid=?`, pipe.UUID)
 	if err != nil {
 		return fmt.Errorf("读取云端流水线执行配置失败: %w", err)
 	}
@@ -735,7 +750,7 @@ func (s *Service) overlayCloudStepExecution(ctx context.Context, pipe *Pipeline)
 	saved := make(map[string]Step)
 	for rows.Next() {
 		var step Step
-		if err = rows.Scan(&step.UUID, &step.CLIType, &step.ModelName, &step.ThinkingLevel); err != nil {
+		if err = rows.Scan(&step.UUID, &step.CLIType, &step.ModelName, &step.ThinkingLevel, &step.ContextWindow); err != nil {
 			return err
 		}
 		saved[step.UUID] = step
@@ -755,6 +770,7 @@ func (s *Service) overlayCloudStepExecution(ctx context.Context, pipe *Pipeline)
 			pipe.Steps[i].ModelName = step.ModelName
 		}
 		pipe.Steps[i].ThinkingLevel = step.ThinkingLevel
+		pipe.Steps[i].ContextWindow = step.ContextWindow
 	}
 	return nil
 }

@@ -103,6 +103,8 @@ export async function openVibeCli(payload: {
   prompt: string
   threadId?: string
   modelName?: string
+  thinkingLevel?: string
+  contextWindow?: number
   nativeHook?: { taskUuid: string; executionIndex: number; instruction: string }
 }): Promise<{ opened: boolean }> {
   const bridge = window.goteamsDesktop
@@ -118,14 +120,15 @@ export async function openAntigravityApp(payload: DesktopAntigravityAppRequest) 
   return bridge.openAntigravityApp(payload)
 }
 
-export async function openQoderIDE(payload: {
+export async function openQoderApp(payload: {
+  tool: 'qoder_app' | 'qoder_cn_app'
   directoryPath: string
   prompt: string
   threadId?: string
 }) {
   const bridge = window.goteamsDesktop
-  if (!bridge?.openQoderIDE) throw new Error(t('components.errors.openVibeToolUnsupported'))
-  return bridge.openQoderIDE(payload)
+  if (!bridge?.openQoderApp) throw new Error(t('components.errors.openVibeToolUnsupported'))
+  return bridge.openQoderApp(payload)
 }
 
 export async function openCodexThread(payload: DesktopCodexRequest): Promise<DesktopCodexResult> {

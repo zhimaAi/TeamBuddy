@@ -98,6 +98,8 @@ func ReadCLIModelCatalog(ctx context.Context, cliType, workDir, model string) CL
 		if model != "" && !piModelSelector.MatchString(model) {
 			return unknownCatalog(nil)
 		}
+	case CLITypeQoder, CLITypeQoderCN:
+		model = ""
 	case CLITypeAntigravity:
 		// ACP 只读原生账号目录或选中模型，不发送认证或生成请求。
 	default:
@@ -159,9 +161,9 @@ func (c *cliDiscoveryCache) probeCatalog(ctx context.Context, cliType, workDir, 
 			next.Options = slices.DeleteFunc(next.Options, func(option CLIModelOption) bool {
 				return option.ID == DefaultCLIModel
 			})
-			next.Meta = CatalogMeta{State: "fresh", CLIVersion: version, UpdatedAt: time.Now()}
+			next.Meta.State, next.Meta.CLIVersion, next.Meta.UpdatedAt = "fresh", version, time.Now()
 			call.models = next
-		} else if cliType == CLITypeAntigravity {
+		} else if cliType == CLITypeAntigravity || cliType == CLITypeQoder || cliType == CLITypeQoderCN {
 			switch {
 			case errors.Is(err, errCatalogAuthenticationRequired):
 				call.models.Meta.Reason = "login_required"

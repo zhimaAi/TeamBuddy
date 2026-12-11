@@ -291,6 +291,7 @@ func (h *ExpertGroupsHandler) listReusableAgents(c *gin.Context) {
 		CLIType       string `json:"cli_type"`
 		ModelName     string `json:"model_name"`
 		ThinkingLevel string `json:"thinking_level"`
+		ContextWindow int    `json:"context_window"`
 	}
 	items := make([]reusableAgent, 0)
 	pipelines, err := pipeline.NewService(h.db()).List(c.Request.Context())
@@ -302,7 +303,7 @@ func (h *ExpertGroupsHandler) listReusableAgents(c *gin.Context) {
 		for _, step := range item.Steps {
 			items = append(items, reusableAgent{UUID: step.UUID, Source: "pipeline", SourceName: item.Name,
 				Name: step.Name, Description: step.Description, Avatar: step.Avatar, Prompt: step.Prompt,
-				CLIType: step.CLIType, ModelName: step.ModelName, ThinkingLevel: step.ThinkingLevel})
+				CLIType: step.CLIType, ModelName: step.ModelName, ThinkingLevel: step.ThinkingLevel, ContextWindow: step.ContextWindow})
 		}
 	}
 	groups, err := expertgroup.NewService(h.db()).List(c.Request.Context())
@@ -318,7 +319,7 @@ func (h *ExpertGroupsHandler) listReusableAgents(c *gin.Context) {
 		for _, member := range members {
 			items = append(items, reusableAgent{UUID: member.UUID, Source: "expert_group", SourceName: group.Name,
 				Name: member.Name, Description: member.Description, Avatar: member.Avatar, Prompt: member.Prompt,
-				CLIType: member.CLIType, ModelName: member.ModelName, ThinkingLevel: member.ThinkingLevel})
+				CLIType: member.CLIType, ModelName: member.ModelName, ThinkingLevel: member.ThinkingLevel, ContextWindow: member.ContextWindow})
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
@@ -350,6 +351,11 @@ func (h *ExpertGroupsHandler) bindMemberInput(c *gin.Context) (expertgroup.Membe
 		CLIType: c.PostForm("cli_type"), ModelName: c.PostForm("model_name")}
 	level, present := c.GetPostForm("thinking_level")
 	input.ThinkingLevel = executor.ThinkingLevelInput{Value: level, Present: present}
+	if window, present := c.GetPostForm("context_window"); present {
+		if err := input.ContextWindow.UnmarshalJSON([]byte(window)); err != nil {
+			return input, "", err
+		}
+	}
 	avatar, err := h.saveOptionalIcon(c)
 	if err != nil {
 		return input, "", err

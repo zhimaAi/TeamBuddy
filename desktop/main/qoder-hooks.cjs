@@ -17,7 +17,7 @@ async function prepareQoderHooks(workDir, backendPath, platform = process.platfo
   const command = hookCommand(backendPath, platform)
   if (!(await fs.stat(backendPath)).isFile()) throw new Error('backend_unavailable')
   return prepareCommandHooks({ workDir, stateRoot, namespace: 'qoder-hooks', directory: '.qoder', filename: 'settings.local.json',
-    group: { hooks: [{ type: 'command', command, timeout: 10 }] }, commandName: 'qoder-hook', restart: true })
+    group: { hooks: [{ type: 'command', command, timeout: 10 }] }, commandName: 'qoder-hook', restart: false })
 }
 
 module.exports = { prepareQoderHooks, hookCommand }

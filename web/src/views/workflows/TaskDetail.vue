@@ -134,7 +134,7 @@
       :stopping="stoppingSessionUuid === activeSelectedProgress?.session_uuid"
       :cli-type="composerCliType"
       :model-name="composerModelName"
-      :thinking-level="latestSelectedAgentProgress?.thinking_level ?? selectedStep?.thinking_level ?? ''"
+      :thinking-level="latestSelectedAgentProgress?.thinking_level ?? selectedStep?.thinking_level ?? ''" :context-window="latestSelectedAgentProgress?.context_window ?? selectedStep?.context_window ?? 0"
       :start-mode="selectedStepAwaitingStart"
       :advance-action="composerAdvanceAction"
       :placeholder="composerPlaceholder"
@@ -198,7 +198,7 @@
       :hide-agent-prompt="true"
       :cli-type="latestCLIProgress?.cli_type || task.execution_tool || ''"
       :model-name="latestCLIProgress?.model || task.execution_model || ''"
-      :thinking-level="latestCLIProgress?.thinking_level ?? currentStep?.thinking_level ?? ''"
+      :thinking-level="latestCLIProgress?.thinking_level ?? currentStep?.thinking_level ?? ''" :context-window="latestCLIProgress?.context_window ?? currentStep?.context_window ?? 0"
       :execution-task="task"
       @switch-execution="openExecutionModeModal(true)"
       @submit="submitCLIQuestion"
@@ -723,6 +723,7 @@ async function submitQuestion(submission: ChatComposerSubmission) {
       cli_type: submission.config.cli_type,
       model_name: submission.config.model_name,
       thinking_level: submission.config.thinking_level,
+      context_window: submission.config.context_window,
     })
     if (readComposerDraft(draftKey) === draftText) writeComposerDraft(draftKey, '')
     composerRef.value?.resetAfterSubmit(draftKey)

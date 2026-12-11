@@ -107,7 +107,7 @@ const statusLabel = computed(() => {
   if (['pending', 'in_progress'].includes(props.status) && props.task?.execution_mode === 'vibe_coding'
       && props.task.execution_tool === 'codex' && !vibeBound.value) return t('workflows.task.detail.codexAwaitBind')
   if (props.status === 'in_progress' && props.task?.execution_mode === 'vibe_coding'
-      && props.task.execution_tool === 'qoder_ide' && !vibeBound.value) return t('workflows.task.detail.qoderIDEAwaitingStart')
+      && (props.task.execution_tool === 'qoder_app' || props.task.execution_tool === 'qoder_cn_app') && !vibeBound.value) return t('workflows.task.detail.qoderAppAwaitingStart')
   return statusOptions.value.find(option => option.value === props.status)?.label || props.status
 })
 function selectStatus(event: { key: string | number }) {

@@ -3,7 +3,7 @@ import { Modal } from 'ant-design-vue'
 import apiClient from '@/api/client'
 import { t, type MessageKey } from '@/i18n'
 import router from '@/router'
-import { isDesktopRuntime, openCodexThread, openVibeCli, openQoderIDE, openAntigravityApp } from '@/composables/useDesktop'
+import { isDesktopRuntime, openCodexThread, openVibeCli, openQoderApp, openAntigravityApp } from '@/composables/useDesktop'
 import { ensureCodexSync, syncDescription } from '@/composables/useCodexSync'
 import { copyText } from '@/utils/clipboard'
 
@@ -34,6 +34,8 @@ export interface TaskVibeToolContext {
   launch?: 'app' | 'terminal' | 'clipboard'
   exec_path?: string
   model_name?: string
+  thinking_level?: string
+  context_window?: number
 }
 
 export interface VibeToolsCapability {
@@ -51,7 +53,6 @@ export interface VibeToolOpenResult {
   error?: Error
   setup?: CodexSetupReason
   review?: () => Promise<void>
-  requiresIDEExit?: boolean
   antigravityProject?: {
     directoryPath: string
     reason: 'missing' | 'ambiguous' | 'unavailable'
@@ -85,7 +86,9 @@ export async function copyTaskVibeToolPrompt(taskUuid: string): Promise<VibeTool
   if (context.tool === 'antigravity' && context.reporting_owner === 'hooks') {
     return { opened: false, copied: false, error: new Error(t('components.errors.antigravityOpenFromDesktop')) }
   }
-  if (context.reporting_owner) return nativeCodex(context, 'copy')
+  if ((context.tool === 'codex' || context.tool === 'codex_cli') && context.reporting_owner) {
+    return nativeCodex(context, 'copy')
+  }
   const result = await copyPrompt(context.prompt)
   if (result.copied) result.guidanceKey = context.tool === 'generic'
     ? 'workflows.task.detail.genericPromptCopied' : 'workflows.task.detail.codexPromptCopied'
@@ -105,21 +108,20 @@ export async function openTaskVibeTool(taskUuid: string): Promise<VibeToolOpenRe
     return { ...result, guidanceKey: result.copied ? 'workflows.task.detail.genericPromptCopied' : undefined }
   }
   if (context.tool === 'antigravity_app') return nativeAntigravityApp(context, 'open')
-  if (context.tool === 'qoder_ide') {
+  if (context.tool === 'qoder_app' || context.tool === 'qoder_cn_app') {
     if (!isDesktopRuntime()) {
       const copied = await copyPrompt(context.prompt)
-      return { ...copied, guidanceKey: copied.copied ? 'workflows.task.detail.qoderIDEManualSetup' : undefined }
+      return { ...copied, guidanceKey: copied.copied ? 'workflows.task.detail.qoderAppManualSetup' : undefined }
     }
     try {
-      const result = await openQoderIDE({ directoryPath: context.work_dir, prompt: context.prompt, threadId: context.thread_id })
-      const requiresRestart = result.requiresRestart ?? result.hooksUpdated
-      if (requiresRestart && !result.opened) {
-        return { opened: false, copied: false, requiresIDEExit: true, retry: () => openTaskVibeTool(taskUuid) }
-      }
+      const result = await openQoderApp({
+        tool: context.tool,
+        directoryPath: context.work_dir,
+        prompt: context.prompt,
+        threadId: context.thread_id,
+      })
       if (result.promptDelivery === 'clipboard') {
-        const guidanceKey = requiresRestart
-          ? result.promptCopied ? 'qoderIDERestartClipboard' : 'qoderIDERestartClipboardFailed'
-          : result.promptCopied ? 'qoderIDEClipboard' : 'qoderIDEClipboardFailed'
+        const guidanceKey = result.promptCopied ? 'qoderAppClipboard' : 'qoderAppClipboardFailed'
         return {
           opened: result.opened, copied: result.promptCopied,
           guidanceKey: `workflows.task.detail.${guidanceKey}`,
@@ -127,8 +129,9 @@ export async function openTaskVibeTool(taskUuid: string): Promise<VibeToolOpenRe
       }
       return {
         opened: result.opened, copied: false,
-        guidanceKey: requiresRestart ? 'workflows.task.detail.qoderIDERestart'
-          : context.thread_id ? 'workflows.task.detail.qoderIDESelectSession' : 'workflows.task.detail.qoderIDEConfirmStart',
+        guidanceKey: context.thread_id
+          ? (result.sessionLocated ? undefined : 'workflows.task.detail.qoderAppSelectSession')
+          : 'workflows.task.detail.qoderAppConfirmStart',
       }
     } catch (error) {
       if (context.thread_id) return { opened: false, copied: false, error: asError(error) }
@@ -139,6 +142,7 @@ export async function openTaskVibeTool(taskUuid: string): Promise<VibeToolOpenRe
   if ((context.launch || 'app') === 'terminal') {
     if (context.tool === 'codex_cli' && context.reporting_owner === 'hooks') return nativeCodex(context, 'open')
     const nativeAgy = context.tool === 'antigravity' && context.reporting_owner === 'hooks'
+    const nativeQoderCli = (context.tool === 'qoder' || context.tool === 'qoder-cn') && context.reporting_owner === 'hooks'
     if (!isDesktopRuntime() || !context.exec_path || !context.tool) {
       if (nativeAgy) return { opened: false, copied: false, error: new Error(t('components.errors.antigravityOpenFromDesktop')) }
       return copyPrompt(context.prompt)
@@ -151,6 +155,7 @@ export async function openTaskVibeTool(taskUuid: string): Promise<VibeToolOpenRe
         prompt: nativeAgy ? context.launch_prompt || '' : context.prompt,
         threadId: context.thread_id,
         modelName: context.model_name,
+        ...((context.tool === 'qoder' || context.tool === 'qoder-cn') && !context.thread_id ? { thinkingLevel: context.thinking_level, contextWindow: context.context_window } : {}),
         ...(nativeAgy ? { nativeHook: { taskUuid: context.task_uuid, executionIndex: context.execution_index ?? -1, instruction: context.prompt } } : {}),
       })
       return {
@@ -158,7 +163,7 @@ export async function openTaskVibeTool(taskUuid: string): Promise<VibeToolOpenRe
         guidanceKey: nativeAgy && context.delivery_warning && result.opened ? 'workflows.task.detail.codexDeliveryWarning' : undefined,
       }
     } catch (openError) {
-      if (nativeAgy) return { opened: false, copied: false, error: asError(openError) }
+      if (nativeAgy || nativeQoderCli) return { opened: false, copied: false, error: asError(openError) }
       const copied = await copyPrompt(context.prompt)
       return copied.copied ? copied : { opened: false, copied: false, error: asError(openError) }
     }
@@ -182,7 +187,7 @@ async function confirmAntigravityAppHooks(payload: DesktopAntigravityAppRequest,
         ]),
         okText: t(payload.action === 'copy' ? 'workflows.task.detail.antigravityAppSetup.enableAndCopy'
           : 'workflows.task.detail.antigravityAppSetup.enableAndOpen'),
-        cancelText: t('workflows.task.detail.qoderIDELater'),
+        cancelText: t('workflows.task.detail.qoderAppLater'),
         maskClosable: false,
         async onOk() {
           try { finish(await openAntigravityApp({ ...payload, confirmHooks: true })) }
@@ -241,7 +246,8 @@ async function nativeAntigravityApp(
     }
     return {
       opened: result.opened, copied: result.copied, cancelled: result.cancelled,
-      guidanceKey: result.copied ? result.projectRequested ? 'workflows.task.detail.antigravityAppProjectOpened'
+      guidanceKey: result.draftRequested ? 'workflows.task.detail.antigravityAppDraftRequested'
+        : result.copied ? result.projectRequested ? 'workflows.task.detail.antigravityAppProjectOpened'
         : 'workflows.task.detail.antigravityAppPaste' : result.opened
         ? context.delivery_warning ? 'workflows.task.detail.codexDeliveryWarning' : 'workflows.task.detail.antigravityAppResume'
         : undefined,

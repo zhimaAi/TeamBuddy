@@ -14,7 +14,7 @@ const { registerBrowserLoginIPC, notifyBrowserLoginResult } = require('./ipc/bro
 const { registerCodexReportingIPC } = require('./ipc/codex-reporting.cjs')
 const { registerCodexIPC } = require('./ipc/codex.cjs')
 const { resolveQoderBackend } = require('./qoder-backend.cjs')
-const { registerQoderIDEIPC } = require('./ipc/qoder-ide.cjs')
+const { registerQoderAppIPC } = require('./ipc/qoder-app.cjs')
 const { registerVibeCliIPC } = require('./ipc/vibe-cli.cjs')
 const { registerAntigravityAppIPC } = require('./ipc/antigravity-app.cjs')
 const { mcpBackendPath } = require('./vibe-mcp/codex-cli.cjs')
@@ -54,7 +54,7 @@ let removeBrowserLoginIPC = null
 let removeCodexIPC = null
 let removeVibeCliIPC = null
 let removeAntigravityAppIPC = null
-let removeQoderIDEIPC = null
+let removeQoderAppIPC = null
 let removeTaskNotificationIPC = null
 let removeTrayIPC = null
 let removeUpdateIPC = null
@@ -334,9 +334,9 @@ async function startApplication() {
   const removeLaunch = registerCodexIPC(created.allowedOrigins, { ...userBackend, skillBackendPath }, hookBackend.backendPath)
   const removeReporting = registerCodexReportingIPC(created.allowedOrigins, userBackend)
   removeCodexIPC = () => { removeReporting(); removeLaunch() }
-  removeVibeCliIPC = registerVibeCliIPC(created.allowedOrigins, { backendPath: skillBackendPath, antigravityBackendPath: userBackend.backendPath })
+  removeVibeCliIPC = registerVibeCliIPC(created.allowedOrigins, { backendPath: skillBackendPath, antigravityBackendPath: userBackend.backendPath, qoderBackendPath: hookBackend.backendPath })
   removeAntigravityAppIPC = registerAntigravityAppIPC(created.allowedOrigins, userBackend)
-  removeQoderIDEIPC = registerQoderIDEIPC(created.allowedOrigins, hookBackend)
+  removeQoderAppIPC = registerQoderAppIPC(created.allowedOrigins, hookBackend)
   removeTaskNotificationIPC = registerTaskNotificationIPC(created.allowedOrigins, {
     getMainWindow: () => mainWindow,
     showOrCreateMainWindow,
@@ -390,7 +390,7 @@ if (!singleInstance) {
     removeCodexIPC?.()
     removeVibeCliIPC?.()
     removeAntigravityAppIPC?.()
-    removeQoderIDEIPC?.()
+    removeQoderAppIPC?.()
     removeTaskNotificationIPC?.()
     removeTrayIPC?.()
     removeUpdateIPC?.()

@@ -15,6 +15,7 @@ const VIBE_CLI_TOOLS = Object.freeze({
   claude: Object.freeze({ executables: Object.freeze(['claude']), resume: id => ['--resume', id] }),
   codebuddy: Object.freeze({ executables: Object.freeze(['codebuddy', 'cbc']), resume: id => ['--resume', id] }),
   qoder: Object.freeze({ executables: Object.freeze(['qodercli']), resume: id => ['--resume', id] }),
+  'qoder-cn': Object.freeze({ executables: Object.freeze(['qoderclicn']), resume: id => ['--resume', id] }),
   pi: Object.freeze({ executables: Object.freeze(['pi']), resume: id => ['--session', id] }),
   // agy 把裸参数当命令；--prompt-interactive 才会带着提示词留在 TUI。
   antigravity: Object.freeze({
@@ -75,7 +76,7 @@ function buildVibeArguments(tool, execPath, prompt, threadId) {
 function vibeModelArguments(tool, model) {
   if (model == null || model === '') return []
   if (typeof model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,255}$/.test(model)
-    || !['codex_cli', 'pi', 'antigravity', 'qoder', 'codebuddy'].includes(tool)) {
+    || !['codex_cli', 'pi', 'antigravity', 'qoder', 'qoder-cn', 'codebuddy'].includes(tool)) {
     throw new Error('Vibe CLI model is invalid')
   }
   if (tool === 'pi' && model.includes('/')) {
@@ -84,6 +85,19 @@ function vibeModelArguments(tool, model) {
     return ['--provider', model.slice(0, separator), '--model', model.slice(separator + 1)]
   }
   return ['--model', model]
+}
+
+function qoderModelParameterArguments(tool, model, { thinkingLevel = '', contextWindow = 0 } = {}) {
+  if (thinkingLevel === '' && contextWindow === 0) return []
+  if ((tool !== 'qoder' && tool !== 'qoder-cn') || !model ||
+    (thinkingLevel !== '' && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(thinkingLevel)) ||
+    !Number.isSafeInteger(contextWindow) || contextWindow < 0 || contextWindow > 10_000_000) {
+    throw new Error('Qoder CLI model parameters are invalid')
+  }
+  const args = []
+  if (thinkingLevel) args.push('--reasoning-effort', thinkingLevel)
+  if (contextWindow) args.push('--context-window', String(contextWindow))
+  return args
 }
 
 function codebuddyUpdateGuard(tool) {
@@ -253,8 +267,8 @@ async function writeWindowsLauncher(directory, execPath, args, tool, prefixArgs 
     lines.push(`$prompt = ${windowsUtf8Reader(promptPath)}`, `Remove-Item -LiteralPath ${powershellQuote(promptPath)} -Force`)
     lines.push(...windowsProcessLauncherLines(execPath, [...prefixArgs, ...basePrefix].map(powershellQuote).concat('$prompt'), await readNpmShimTarget(execPath)))
   } else {
-    // Hook 会话恢复也可能定位到 npm 的 codex.cmd，而非原生 exe。
-    const shim = codexHome && tool === 'codex_cli' ? await readNpmShimTarget(execPath) : ''
+    // Windows 不能直接用 ProcessStartInfo 打开 npm 的 .cmd，恢复时也要使用 Node 入口。
+    const shim = tool === 'qoder' || tool === 'qoder-cn' || (tool === 'codex_cli' && codexHome) ? await readNpmShimTarget(execPath) : ''
     lines.push(...windowsProcessLauncherLines(execPath, [...prefixArgs, ...args].map(powershellQuote), shim))
   }
   lines.push('} finally {')
@@ -279,11 +293,12 @@ function windowsLaunchOptions(scriptPath, directory) {
   }
 }
 
-async function vibeLaunchPlan(directory, tool, execPath, prompt, threadId, platform = process.platform, mcp = undefined, model = '', codexHome = '', agyTicket = '') {
+async function vibeLaunchPlan(directory, tool, execPath, prompt, threadId, platform = process.platform, mcp = undefined, model = '', codexHome = '', agyTicket = '', modelParameters = undefined) {
   if (agyTicket && (tool !== 'antigravity' || !CODEX_THREAD_ID_PATTERN.test(agyTicket))) throw new Error('Invalid Antigravity launch ticket')
   const modelArgs = vibeModelArguments(tool, model)
   // 恢复已有会话时沿用该会话配置，模型只用于首次启动。
-  let prefixArgs = threadId ? [] : modelArgs
+  const parameterArgs = qoderModelParameterArguments(tool, model, modelParameters)
+  let prefixArgs = threadId ? [] : [...modelArgs, ...parameterArgs]
   let launchPrompt = prompt
   let cleanupDir = ''
   if (mcp) {
@@ -327,8 +342,8 @@ async function vibeLaunchPlan(directory, tool, execPath, prompt, threadId, platf
   throw new Error('Unsupported desktop platform')
 }
 
-async function openVibeCli(directory, tool, execPath, prompt, threadId, platform = process.platform, spawnProcess = spawn, mcp = undefined, model = '', codexHome = '', agyTicket = '') {
-  const plan = await vibeLaunchPlan(directory, tool, execPath, prompt, threadId, platform, mcp, model, codexHome, agyTicket)
+async function openVibeCli(directory, tool, execPath, prompt, threadId, platform = process.platform, spawnProcess = spawn, mcp = undefined, model = '', codexHome = '', agyTicket = '', modelParameters = undefined) {
+  const plan = await vibeLaunchPlan(directory, tool, execPath, prompt, threadId, platform, mcp, model, codexHome, agyTicket, modelParameters)
   await new Promise((resolve, reject) => {
     const options = /** @type {import('node:child_process').SpawnOptions} */ (plan.launch.options)
     const child = spawnProcess(plan.launch.command, plan.launch.args, options)

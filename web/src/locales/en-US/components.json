@@ -123,13 +123,41 @@
     "xhigh": "Extra high (xhigh)",
     "max": "Maximum (max)"
   },
+  "cliModelParams": {
+    "title": "Model settings",
+    "contextWindow": "Context window",
+    "defaultValue": "Default: {value}",
+    "follow": "Default",
+    "savedWindow": "Could not verify the saved context window ({value}). Read the catalog again or use the default.",
+    "costHint": "Higher thinking effort or a larger context window can increase latency and usage",
+    "firstLaunch": "Model settings apply when you start a new Qoder / Qoder CN CLI session.",
+    "apply": "Apply model settings",
+    "requestedWindow": "Context: {value}",
+    "sentWindow": "Passed to CLI: {value}",
+    "configure": "Set model parameters",
+    "vibeSelectModelHint": "Select a specific model to configure thinking effort and context window.",
+    "vibeReadModelHint": "Click Read models above to load thinking effort and context window options for this model."
+  },
   "cliSelect": {
+    "qoderReadIssue": {
+      "login_required": "Run {command} in a local terminal and sign in, then return to TeamBuddy to read the catalog again.",
+      "no_available_models": "No models are available for this account. Check account access or follow the CLI configuration.",
+      "unsupported_version": "This Qoder CLI version does not support reading the model catalog. Upgrade and try again.",
+      "read_failed": "Could not read the Qoder CLI catalog. Check your network or CLI and try again."
+    },
     "readModels": "Read models",
     "readModelsAgain": "Read again",
     "readIssue": {
       "login_required": "Open agy in your local terminal and sign in to Antigravity CLI, then return to TeamBuddy and read again.",
+      "no_available_models": "No models are available for this account. Check account access or follow the CLI configuration.",
       "read_failed": "Could not read from Antigravity CLI. Check your connection or CLI status and try again.",
       "unsupported_version": "Reading models and thinking levels requires Antigravity CLI 1.5.17 or later."
+    },
+    "genericReadIssue": {
+      "login_required": "Sign in to this CLI in a local terminal, then return to TeamBuddy and read again.",
+      "no_available_models": "No models are available for this account. Check account access or follow the CLI configuration.",
+      "read_failed": "Could not read the CLI model catalog. Check your connection or CLI status and try again.",
+      "unsupported_version": "This CLI version does not support reading the model catalog. Upgrade and try again."
     },
     "modelDefault": "Use CLI default",
     "noReadableModels": "No models could be read without interaction. Keep your selection or use the CLI default.",

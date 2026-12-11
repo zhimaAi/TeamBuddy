@@ -739,6 +739,15 @@
   "localserver_bad_request": {
     "other": "请求参数无效"
   },
+  "localserver_step_execution_config_changed": {
+    "other": "步骤执行配置已变更，请重新加载任务后再试。"
+  },
+  "localserver_cli_context_window_invalid": {
+    "other": "所选模型不支持这个上下文窗口。请选择目录中的档位，或跟随 CLI 默认配置。"
+  },
+  "localserver_cli_context_window_unavailable": {
+    "other": "无法验证该模型的上下文窗口。请重新读取模型目录，或跟随 CLI 默认配置。"
+  },
   "localserver_cli_thinking_invalid": {
     "other": "所选 CLI 或模型不支持该思考强度，请重新选择"
   },
@@ -801,7 +810,7 @@
     "other": "TeamBuddy 的本地回传记录有缺口，部分内容未能保存。可以继续工作，请核对任务历史。"
   },
   "localserver_codex_hooks_task_prompt": {
-    "other": "请使用 [$teambuddy]({{.SkillPath}}) 读取 TeamBuddy 本地任务和历史，并按实际进展更新业务状态。\n\n任务 UUID：{{.TaskUUID}}\n工具类型：{{.Tool}}\n执行代次（execution_index）：{{.ExecutionIndex}}\n消息回传：native_hooks\n\n{{.OutputDirSection}}\n\n先核对任务工具及原执行代次，再处理任务。会话绑定、用户消息和最终答复由 TeamBuddy 原生 Hooks 唯一负责；Skill 只读取任务、历史和更新业务状态，不重复绑定或写动态。真实会话 ID 使用 Hook 注入的 thread_id。Hook 未注入 ID 或同步不可用时继续安全处理业务，明确说明同步状态，不猜测 ID、不扫描会话、不刷新执行代次。Stop 不表示任务完成。"
+    "other": "请使用 [$teambuddy]({{.SkillPath}}) 读取 TeamBuddy 本地任务和历史，并按实际进展更新业务状态。\n\n任务 UUID：{{.TaskUUID}}\n工具类型：{{.Tool}}\n执行代次（execution_index）：{{.ExecutionIndex}}\n消息回传：native_hooks\n\n{{.OutputDirSection}}\n\n先核对任务工具及原执行代次，再处理任务。会话绑定、用户消息和最终答复由 TeamBuddy 原生 Hooks 唯一负责；Skill 只读取任务、历史和更新业务状态，不重复绑定或写动态。更新状态时，优先使用 Hook 注入的 thread_id。仅当工具为 codex 且 Hook 未注入 ID 时，从当前 Codex shell 读取 CODEX_THREAD_ID（PowerShell 用 $env:CODEX_THREAD_ID，Bash/Zsh 用 printenv CODEX_THREAD_ID）。核对当前会话 ID 与 task.native_hook_thread 一致，且任务 UUID、工具及原执行代次均匹配后，显式携带该 ID 写入状态。校验不通过时暂停状态写入，说明原因并继续安全处理业务。保持原执行代次，只用接口返回的绑定做校验，不从历史会话取 ID。Stop 不表示任务完成。"
   },
   "localserver_codex_hooks_activity_owned": {
     "other": "此会话由原生 Hooks 同步消息，请勿重复上报动态"
@@ -1054,8 +1063,11 @@
   "localserver_request_invalid": {
     "other": "请求参数无效"
   },
-  "localserver_qoder_ide_task_prompt": {
-    "other": "Qoder IDE：先打开任务工作目录 {{.WorkDir}}。用户消息和最终答复由 TeamBuddy Hooks 自动回传，Skill 不得重复上报 question/result；读取任务与更新业务状态仍按 Skill 执行。原生会话 ID 仅使用 Hook 注入的 TEAMBUDDY_QODER_SESSION_ID；未注入时暂停绑定及状态更新，并提示重启 IDE 后重新发送。不要将一轮答复结束自动标记为任务完成。"
+  "localserver_qoder_app_task_prompt": {
+    "other": "Qoder App：请先确认已打开任务工作目录 {{.WorkDir}}。如 Hook 未自动注入 TEAMBUDDY_QODER_SESSION_ID，请重新打开会话后再次发送启动提示词。"
+  },
+  "localserver_qoder_hooks_task_prompt": {
+    "other": "请使用 [$teambuddy]({{.SkillPath}}) 读取 TeamBuddy 本地任务和历史，并按实际进展更新业务状态。\n\n任务 UUID：{{.TaskUUID}}\n工具类型：{{.Tool}}\n执行代次（execution_index）：{{.ExecutionIndex}}\n消息回传：native_hooks\n\n{{.OutputDirSection}}\n\n会话绑定、用户消息（question）和最终答复（result）由 TeamBuddy 原生 Hooks 唯一负责；禁止通过 Skill 或 MCP 绑定会话或上报动态。开始前先读取任务和完整历史，核对任务工具及原执行代次。更新状态前，仅使用 Hook 在 additionalContext 中注入的 TEAMBUDDY_QODER_SESSION_ID，核对其与 task.native_hook_thread 一致且任务 UUID、工具及原执行代次均匹配后，显式携带该 thread_id 写入状态。ID 缺失或校验不通过时暂停状态更新并说明原因，不要将一轮答复结束自动标记为任务完成。"
   },
   "localserver_skill_activity_content_invalid": {
     "other": "动态内容长度必须为 1 至 65536 个字符"

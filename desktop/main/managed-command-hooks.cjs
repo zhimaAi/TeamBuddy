@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { isDeepStrictEqual } = require('node:util')
 const {
   readRegular, writeAtomic, digest, hookStateDir, acquireInstallationLock,
   markRestartGuidance, readRestartGuidance,
@@ -94,7 +95,7 @@ async function recoverInstallation(file, manifestFile, journalFile) {
 }
 
 // 仅合并自己的事件组，保留现有规则和 Hooks；已被用户修改的受管组不覆盖。
-async function prepareCommandHooks({ workDir, stateRoot, namespace, directory, filename, group, commandName, restart = false, namedGroup = '' }) {
+async function prepareCommandHooks({ workDir, stateRoot, namespace, directory, filename, group, commandName, restart = false, namedGroup = '', previousNamedGroup = undefined }) {
   const stateDir = hookStateDir(workDir, stateRoot, namespace)
   const pendingRestart = () => restart ? readRestartGuidance(stateDir) : Promise.resolve({ restartRequired: false, restartToken: '' })
   const dir = path.join(workDir, directory)
@@ -123,11 +124,10 @@ async function prepareCommandHooks({ workDir, stateRoot, namespace, directory, f
     let changed = false
     let managed
     if (namedGroup) {
-      const previous = config[namedGroup]
-      // Absent after removal can be installed again only through caller consent.
-      // Never replace an edited/disabled named group, even if a manifest exists.
-      if (previous !== undefined && JSON.stringify(previous) !== JSON.stringify(group)) throw new Error('configuration_modified')
-      changed = previous === undefined
+      const current = config[namedGroup]
+      changed = !isDeepStrictEqual(current, group)
+      // 授权后持锁复核原组，保留等待确认期间用户的编辑或删除。
+      if (changed && !isDeepStrictEqual(current, previousNamedGroup)) throw new Error('configuration_modified')
       config[namedGroup] = group
       managed = { namedGroup, group }
     } else {

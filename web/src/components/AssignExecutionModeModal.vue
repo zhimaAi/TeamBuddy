@@ -97,8 +97,11 @@
                 v-if="supportsVibeModel(tool.id)"
                 :tool="tool.id"
                 :model-value="vibeModels[tool.id] || ''"
+                :thinking-level="isQoderCLI(tool.id) ? vibeThinkingLevels[tool.id] || '' : undefined"
+                :context-window="isQoderCLI(tool.id) ? vibeContextWindows[tool.id] || 0 : undefined"
+                @apply-qoder="applyVibeQoder(tool.id, $event)"
                 :selected="selectedMode === 'vibe_coding' && selectedTarget === tool.id"
-                :disabled="vibeToolDisabled(tool.id) || (!selectOnly && initialMode === 'vibe_coding' && initialVibeTool === tool.id)"
+                :disabled="vibeToolDisabled(tool.id)"
                 @update:model-value="selectVibeModel(tool.id, $event)"
               />
               <CheckCircleFilled
@@ -128,7 +131,9 @@
         <div class="assign-cli-config" :class="{ 'is-selected': selectedMode === 'cli' }">
           <div class="assign-runtime">
             <div class="assign-runtime__field">
-              <label :for="`${executionModeRadioName}-cli`" class="assign-runtime__label">{{ t('components.cliSelect.cliTool') }}</label>
+              <div class="assign-runtime__field-head">
+                <label :for="`${executionModeRadioName}-cli`" class="assign-runtime__label">{{ t('components.cliSelect.cliTool') }}</label>
+              </div>
               <a-select
                 :id="`${executionModeRadioName}-cli`"
                 class="assign-runtime__select"
@@ -155,7 +160,10 @@
               </a-select>
             </div>
             <div class="assign-runtime__field">
-              <label :for="`${executionModeRadioName}-model`" class="assign-runtime__label">{{ t('components.cliSelect.model') }}</label>
+              <div class="assign-runtime__field-head">
+                <label :for="`${executionModeRadioName}-model`" class="assign-runtime__label">{{ t('components.cliSelect.model') }}</label>
+                <CliModelReadButton v-if="selectedMode === 'cli' && selectedTarget && !cliModeLocked" :cli-type="selectedTarget" :task-uuid="taskUuid" :disabled="saving" />
+              </div>
               <div class="assign-runtime__model-control">
                 <a-select
                   :id="`${executionModeRadioName}-model`"
@@ -191,6 +199,7 @@
                 <CliThinkingSelect
                   v-if="open && selectedMode === 'cli' && selectedTarget && selectedModelName"
                   v-model="selectedThinkingLevel"
+                  v-model:context-window="selectedContextWindow"
                   :cli-type="selectedTarget"
                   :model-name="selectedModelName"
                   :task-uuid="taskUuid"
@@ -199,7 +208,6 @@
                   compact
                 />
               </div>
-              <CliModelReadButton v-if="selectedMode === 'cli' && selectedTarget && !cliModeLocked" :cli-type="selectedTarget" :task-uuid="taskUuid" :disabled="saving" />
             </div>
           </div>
           <p v-if="!cliLoading && !availableCliOptions.length" class="field-help">
@@ -387,7 +395,7 @@ import {
   writeRecentVibeTool,
   type VibeCodingToolId,
 } from '@/composables/useVibeCoding'
-import { DEFAULT_CLI_MODEL } from '@/utils/cliModelOptions'
+import { DEFAULT_CLI_MODEL, isQoderCLI } from '@/utils/cliModelOptions'
 import { useCliModelOptions } from '@/composables/useCliModelOptions'
 import { isDesktopRuntime } from '@/composables/useDesktop'
 import { ensureCodexSync, syncError } from '@/composables/useCodexSync'
@@ -404,6 +412,7 @@ export interface ExecutionModeSelection {
   expertGroupUuid: string
   modelName: string
   thinkingLevel?: string
+  contextWindow?: number
 }
 
 const props = withDefaults(
@@ -418,6 +427,7 @@ const props = withDefaults(
     initialCliType?: string
     initialModelName?: string
     initialThinkingLevel?: string
+    initialContextWindow?: number
     initialVibeTool?: string
     replaceExisting?: boolean
     intent?: 'assign' | 'create'
@@ -434,6 +444,7 @@ const props = withDefaults(
     initialCliType: '',
     initialModelName: '',
     initialThinkingLevel: '',
+    initialContextWindow: 0,
     initialVibeTool: '',
     replaceExisting: false,
     intent: 'assign',
@@ -475,7 +486,10 @@ const selectedTarget = ref<string>()
 // CLI 直接执行没有 Agent 编排，模型选择与 CLI 一起构成完整的执行目标。
 const selectedModelName = ref('')
 const selectedThinkingLevel = ref('')
-const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedMode.value === 'cli' ? selectedTarget.value || '' : '', () => selectedModelName.value, selectedThinkingLevel)
+const selectedContextWindow = ref(0)
+const vibeThinkingLevels = ref<Record<string, string>>({})
+const vibeContextWindows = ref<Record<string, number>>({})
+const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedMode.value === 'cli' ? selectedTarget.value || '' : '', () => selectedModelName.value, selectedThinkingLevel, selectedContextWindow)
 const { vibeModels, resetVibeModels, setVibeModel } = useVibeModelPreferences()
 
 interface ExecutionModeAssignmentResult {
@@ -566,9 +580,14 @@ const selectionChanged = computed(() => {
   if (selectedMode.value === 'pipeline') return selectedTarget.value !== props.preferredPipelineUuid
   if (selectedMode.value === 'expert_group') return selectedTarget.value !== props.preferredExpertGroupUuid
   if (selectedMode.value === 'cli') {
-    return selectedTarget.value !== props.initialCliType || selectedModelName.value !== props.initialModelName || selectedThinkingLevel.value !== props.initialThinkingLevel
+    return selectedTarget.value !== props.initialCliType || selectedModelName.value !== props.initialModelName || selectedThinkingLevel.value !== props.initialThinkingLevel || selectedContextWindow.value !== props.initialContextWindow
   }
-  if (selectedMode.value === 'vibe_coding') return selectedTarget.value !== props.initialVibeTool
+  if (selectedMode.value === 'vibe_coding') {
+    const tool = selectedTarget.value || ''
+    return tool !== props.initialVibeTool
+      || (vibeModels.value[tool] || '') !== props.initialModelName
+      || (isQoderCLI(tool) && ((vibeThinkingLevels.value[tool] || '') !== props.initialThinkingLevel || (vibeContextWindows.value[tool] || 0) !== props.initialContextWindow))
+  }
   return false
 })
 const canConfirm = computed(() => {
@@ -633,6 +652,12 @@ function selectVibeModel(tool: VibeCodingToolId, model: string) {
   chooseVibeTool(tool)
 }
 
+function applyVibeQoder(tool: VibeCodingToolId, config: { modelName: string; thinkingLevel: string; contextWindow: number }) {
+  vibeThinkingLevels.value = { ...vibeThinkingLevels.value, [tool]: config.thinkingLevel }
+  vibeContextWindows.value = { ...vibeContextWindows.value, [tool]: config.contextWindow }
+  selectVibeModel(tool, config.modelName)
+}
+
 function chooseVibeTool(tool: VibeCodingToolId) {
   if (vibeToolDisabled(tool)) return
   selectedMode.value = 'vibe_coding'
@@ -662,7 +687,10 @@ function currentSelection(): ExecutionModeSelection | null {
   if (!selectedMode.value) return null
   return {
     mode: selectedMode.value,
-    thinkingLevel: selectedMode.value === 'cli' ? selectedThinkingLevel.value : undefined,
+    thinkingLevel: selectedMode.value === 'cli' ? selectedThinkingLevel.value
+      : selectedMode.value === 'vibe_coding' && selectedTarget.value && isQoderCLI(selectedTarget.value) ? vibeThinkingLevels.value[selectedTarget.value] || '' : undefined,
+    contextWindow: selectedMode.value === 'cli' ? selectedContextWindow.value
+      : selectedMode.value === 'vibe_coding' && selectedTarget.value && isQoderCLI(selectedTarget.value) ? vibeContextWindows.value[selectedTarget.value] || 0 : undefined,
     tool: selectedMode.value === 'cli' || selectedMode.value === 'vibe_coding' ? selectedTarget.value || '' : '',
     pipelineUuid: selectedMode.value === 'pipeline' ? selectedTarget.value || '' : '',
     expertGroupUuid: selectedMode.value === 'expert_group' ? selectedTarget.value || '' : '',
@@ -722,6 +750,7 @@ async function confirm() {
         tool: selectedTarget.value,
         model_name: selectedModelName.value,
         thinking_level: selectedThinkingLevel.value,
+        context_window: selectedContextWindow.value,
         start: !props.replaceExisting,
         replace_existing: props.replaceExisting,
       })
@@ -732,6 +761,8 @@ async function confirm() {
         mode: 'vibe_coding',
         tool: selectedTarget.value,
         model_name: vibeModels.value[selectedTarget.value || ''] || '',
+        thinking_level: selectedTarget.value && isQoderCLI(selectedTarget.value) ? vibeThinkingLevels.value[selectedTarget.value] || '' : undefined,
+        context_window: selectedTarget.value && isQoderCLI(selectedTarget.value) ? vibeContextWindows.value[selectedTarget.value] || 0 : undefined,
         start: props.replaceExisting || props.mode === 'board',
         replace_existing: props.replaceExisting,
       })
@@ -780,6 +811,10 @@ watch(
           : undefined
     selectedModelName.value = props.initialMode === 'cli' ? props.initialModelName : ''
     selectedThinkingLevel.value = props.initialMode === 'cli' ? props.initialThinkingLevel : ''
+    selectedContextWindow.value = props.initialMode === 'cli' ? props.initialContextWindow : 0
+    const savedQoder = props.initialMode === 'vibe_coding' && isQoderCLI(props.initialVibeTool)
+    vibeThinkingLevels.value = savedQoder ? { [props.initialVibeTool]: props.initialThinkingLevel } : {}
+    vibeContextWindows.value = savedQoder ? { [props.initialVibeTool]: props.initialContextWindow } : {}
     resetThinkingDrafts()
     resetVibeModels(props.initialMode === 'vibe_coding' ? props.initialVibeTool : '', props.initialModelName)
     const [pipelineResult, expertResult, codexResult] = await Promise.allSettled([
@@ -941,7 +976,8 @@ watch(
 .assign-choice {
   display: flex;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
+  height: 100%;
   align-items: center;
   gap: 8px;
   border: 1px solid #d9d9d9;
@@ -949,6 +985,17 @@ watch(
   padding: 8px 12px;
   background: #fff;
   cursor: pointer;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.assign-choice:not(.is-disabled):hover {
+  border-color: #93b4f8;
+  background: #fafcff;
+}
+
+.assign-choice:has(:focus-visible) {
+  outline: 2px solid #3157e2;
+  outline-offset: 2px;
 }
 
 .assign-choice__body {
@@ -978,7 +1025,14 @@ watch(
   clip: rect(0, 0, 0, 0);
 }
 
-.assign-choice__logo,
+.assign-choice__logo {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
 .assign-choice__avatar,
 .assign-choice__avatar img {
   width: 20px;
@@ -1080,6 +1134,18 @@ watch(
   min-width: 0;
   flex-direction: column;
   gap: 8px;
+}
+
+.assign-runtime__field-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 24px;
+}
+
+.assign-runtime__field-head :deep(.model-read-notice) {
+  grid-column: 1 / -1;
 }
 
 .assign-runtime__label {

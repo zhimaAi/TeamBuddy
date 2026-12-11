@@ -174,7 +174,7 @@
               :stopping="stoppingSessionUuid === activeSelectedProgress?.session_uuid"
               :cli-type="composerCliType"
               :model-name="composerModelName"
-              :thinking-level="latestSelectedAgentProgress?.thinking_level ?? selectedStep?.thinking_level ?? ''"
+              :thinking-level="latestSelectedAgentProgress?.thinking_level ?? selectedStep?.thinking_level ?? ''" :context-window="latestSelectedAgentProgress?.context_window ?? selectedStep?.context_window ?? 0"
               :start-mode="!isExpertGroup && !isCLI && selectedStepAwaitingStart"
               :advance-action="composerAdvanceAction"
               :placeholder="composerPlaceholder"
@@ -1349,6 +1349,7 @@ async function submitQuestion(submission: ChatComposerSubmission) {
       cli_type: submission.config.cli_type,
       model_name: submission.config.model_name,
       thinking_level: submission.config.thinking_level,
+      context_window: submission.config.context_window,
     })
     if (readComposerDraft(draftKey) === draftText) writeComposerDraft(draftKey, '')
     composerRef.value?.resetAfterSubmit(draftKey)

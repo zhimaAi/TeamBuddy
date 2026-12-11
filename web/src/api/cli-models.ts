@@ -11,10 +11,12 @@ export interface ModelThinking {
   updated_at?: string
 }
 
+export type CLIModelReadReason = 'login_required' | 'read_failed' | 'unsupported_version' | 'no_available_models'
+
 export interface CLIModelsResponse {
   models: string[]
-  model_options?: { id: string; aliases?: string[]; thinking: ModelThinking }[]
-  catalog_meta?: { reason?: 'login_required' | 'read_failed' | 'unsupported_version'; state: 'fresh' | 'stale' | 'unknown'; cli_version?: string; updated_at?: string }
+  model_options?: { id: string; aliases?: string[]; thinking: ModelThinking; context_window?: { options: number[]; default_tokens?: number } }[]
+  catalog_meta?: { reason?: CLIModelReadReason; state: 'fresh' | 'stale' | 'unknown'; cli_version?: string; updated_at?: string }
 }
 
 export function getCLIModelCatalog(cliType: string, options: { modelName?: string; taskUuid?: string; channelType?: string; signal?: AbortSignal } = {}) {

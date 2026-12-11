@@ -10,7 +10,7 @@ const OPEN_DIRECTORY_CHANNEL = 'desktop:open-directory'
 const REVEAL_TASK_FILE_CHANNEL = 'desktop:reveal-task-file'
 const OPEN_TERMINAL_CHANNEL = 'desktop:open-terminal'
 const OPEN_CODEX_THREAD_CHANNEL = 'desktop:open-codex-thread'
-const OPEN_QODER_IDE_CHANNEL = 'desktop:open-qoder-ide'
+const OPEN_QODER_APP_CHANNEL = 'desktop:open-qoder-app'
 const OPEN_VIBE_CLI_CHANNEL = 'desktop:open-vibe-cli'
 const OPEN_ANTIGRAVITY_APP_CHANNEL = 'desktop:open-antigravity-app'
 const GET_API_TOKEN_CHANNEL = 'desktop:get-api-token'
@@ -132,7 +132,7 @@ contextBridge.exposeInMainWorld('goteamsDesktop', Object.freeze({
     return ipcRenderer.invoke(OPEN_TERMINAL_CHANNEL, directoryPath)
   },
   /**
-   * @param {{ tool: string, execPath: string, directoryPath: string, prompt: string, threadId?: string, modelName?: string, nativeHook?: {taskUuid: string, executionIndex: number, instruction: string} }} payload
+   * @param {{ tool: string, execPath: string, directoryPath: string, prompt: string, threadId?: string, modelName?: string, thinkingLevel?: string, contextWindow?: number, nativeHook?: {taskUuid: string, executionIndex: number, instruction: string} }} payload
    */
   openVibeCli(payload) {
     if (
@@ -143,6 +143,8 @@ contextBridge.exposeInMainWorld('goteamsDesktop', Object.freeze({
       typeof payload.prompt !== 'string' ||
       (payload.threadId !== undefined && typeof payload.threadId !== 'string') ||
       (payload.modelName !== undefined && typeof payload.modelName !== 'string') ||
+      (payload.thinkingLevel !== undefined && typeof payload.thinkingLevel !== 'string') ||
+      (payload.contextWindow !== undefined && !Number.isSafeInteger(payload.contextWindow)) ||
       (payload.nativeHook !== undefined && (payload.tool !== 'antigravity' || !payload.nativeHook ||
         typeof payload.nativeHook.taskUuid !== 'string' || !Number.isSafeInteger(payload.nativeHook.executionIndex) ||
         typeof payload.nativeHook.instruction !== 'string'))
@@ -156,6 +158,8 @@ contextBridge.exposeInMainWorld('goteamsDesktop', Object.freeze({
       prompt: payload.prompt,
       threadId: payload.threadId,
       modelName: payload.modelName,
+      thinkingLevel: payload.thinkingLevel,
+      contextWindow: payload.contextWindow,
       nativeHook: payload.nativeHook,
     })
   },
@@ -163,14 +167,15 @@ contextBridge.exposeInMainWorld('goteamsDesktop', Object.freeze({
   openAntigravityApp(payload) {
     return ipcRenderer.invoke(OPEN_ANTIGRAVITY_APP_CHANNEL, payload)
   },
-  /** @param {{ directoryPath: string, prompt: string, threadId?: string }} payload */
-  openQoderIDE(payload) {
-    if (!payload || typeof payload.directoryPath !== 'string' || typeof payload.prompt !== 'string'
+  /** @param {{ tool: 'qoder_app' | 'qoder_cn_app', directoryPath: string, prompt: string, threadId?: string }} payload */
+  openQoderApp(payload) {
+    if (!payload || (payload.tool !== 'qoder_app' && payload.tool !== 'qoder_cn_app')
+        || typeof payload.directoryPath !== 'string' || typeof payload.prompt !== 'string'
         || (payload.threadId !== undefined && typeof payload.threadId !== 'string')) {
-      return Promise.reject(new TypeError('Qoder IDE payload is invalid'))
+      return Promise.reject(new TypeError('Qoder App payload is invalid'))
     }
-    return ipcRenderer.invoke(OPEN_QODER_IDE_CHANNEL, {
-      tool: 'qoder_ide', directoryPath: payload.directoryPath,
+    return ipcRenderer.invoke(OPEN_QODER_APP_CHANNEL, {
+      tool: payload.tool, directoryPath: payload.directoryPath,
       prompt: payload.prompt, threadId: payload.threadId,
     })
   },

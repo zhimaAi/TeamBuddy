@@ -11,10 +11,42 @@ const { isTrustedURL } = require('../security.cjs')
 const { normalizeDirectoryPath } = require('./path-validation.cjs')
 const { ensureAntigravityHooks, confirmAntigravityVersion } = require('../antigravity-hooks.cjs')
 const { findAntigravityAppProject, createAntigravityAppProject } = require('../antigravity-app-project.cjs')
+const { windowsPowerShellPath } = require('../terminal-launcher.cjs')
 
 const APP_URL = 'antigravity://open'
+const APP_NAME = /^(?:Google )?Antigravity$/i
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MARKER = 'TeamBuddy-Antigravity-App-Hook: '
+const MAX_WINDOWS_EXTERNAL_URL = 2081
+
+async function supportsDraftPrefill(signal) {
+  try {
+    const association = await app.getApplicationInfoForProtocol(APP_URL)
+    const applicationPath = association.path
+    if (!APP_NAME.test(association.name) || !path.isAbsolute(applicationPath)) return false
+    const options = { signal, timeout: 2500, maxBuffer: 4096, windowsHide: true }
+    let command, args
+    if (process.platform === 'darwin' && applicationPath.endsWith('.app')) {
+      const plist = path.join(applicationPath, 'Contents', 'Info.plist')
+      command = '/usr/bin/plutil'
+      args = ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist]
+    } else if (process.platform === 'win32' && /^(?:Google )?Antigravity\.exe$/i.test(path.basename(applicationPath))) {
+      command = windowsPowerShellPath()
+      args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+        '[Diagnostics.FileVersionInfo]::GetVersionInfo($env:TEAMBUDDY_AGY_APP_EXE).ProductVersion']
+    } else return false
+    const env = { ...process.env, TEAMBUDDY_AGY_APP_EXE: applicationPath }
+    const version = await new Promise(resolve => {
+      execFile(command, args, { ...options, env }, (error, stdout) => resolve(error ? '' : stdout))
+    })
+    // Antigravity 2.29 added the prompt parameter for new conversation drafts.
+    const match = typeof version === 'string' && /^(\d+)\.(\d+)\.\d+(?:\.\d+)?$/.exec(version.trim())
+    return !!match && (+match[1] > 2 || (+match[1] === 2 && +match[2] >= 29))
+  } catch {
+    signal.throwIfAborted()
+    return false
+  }
+}
 
 function prepareAppLaunch(backend, directory, payload, signal, check, projectCLI) {
   const args = ['antigravity-hook', 'app', 'prepare', '--task', payload.taskUuid, '--execution-index', String(payload.executionIndex), '--work-dir', directory]
@@ -54,7 +86,7 @@ function registerAntigravityAppIPC(allowedOrigins, { backendPath }) {
           typeof payload.prompt !== 'string' || !payload.prompt.trim() || payload.prompt.includes('\0') || Buffer.byteLength(payload.prompt) > 4096 ||
           typeof payload.instruction !== 'string' || !payload.instruction.trim() || payload.instruction.includes('\0') || Buffer.byteLength(payload.instruction) > 16 * 1024) throw new Error('invalid_request')
       if (payload.threadId && payload.action !== 'open') throw new Error('already_bound')
-      if (payload.action !== 'copy' && !/^(?:Google )?Antigravity$/i.test(app.getApplicationNameForProtocol(APP_URL))) throw new Error('not_installed')
+      if (payload.action !== 'copy' && !APP_NAME.test(app.getApplicationNameForProtocol(APP_URL))) throw new Error('not_installed')
       const directory = await fs.realpath(normalizeDirectoryPath(payload.directoryPath))
       if (!(await fs.stat(directory)).isDirectory()) throw new Error('invalid_request')
       const backend = await backendPath(signal)
@@ -108,13 +140,26 @@ function registerAntigravityAppIPC(allowedOrigins, { backendPath }) {
       if (!ready) return { opened: false, copied: false, setup: 'hook_consent' }
       const { marker } = await prepare()
       signal.throwIfAborted()
+      const message = marker ? `${payload.prompt.trim()}\n\n${marker}` : ''
       if (opens) {
         const url = new URL(APP_URL)
         if (projectId) url.searchParams.set('project', projectId)
+        if (projectId && message && await supportsDraftPrefill(signal)) {
+          // Antigravity inserts into existing drafts. Blank lines keep the binding marker on its own line.
+          url.searchParams.set('prompt', `\n\n${message}\n\n`)
+          const link = url.toString()
+          signal.throwIfAborted()
+          if (process.platform !== 'win32' || link.length <= MAX_WINDOWS_EXTERNAL_URL) {
+            const requested = await shell.openExternal(link).then(() => true, () => false)
+            if (requested) return { opened: true, copied: false, projectRequested: true, draftRequested: true }
+          }
+          url.searchParams.delete('prompt')
+        }
+        signal.throwIfAborted()
         await shell.openExternal(url.toString())
       }
-      if (marker) clipboard.writeText(`${payload.prompt.trim()}\n\n${marker}`)
-      return { opened: opens, copied: !!marker, ...(projectId ? { projectRequested: true } : {}) }
+      if (message) clipboard.writeText(message)
+      return { opened: opens, copied: !!message, ...(projectId ? { projectRequested: true } : {}) }
     } catch (error) {
       const key = ({ hooks_disabled: 'disabled', configuration_conflict: 'config', configuration_modified: 'config',
         configuration_locked: 'busy', binding_unavailable: 'binding', not_installed: 'notInstalled', already_bound: 'alreadyBound' })[error.message]

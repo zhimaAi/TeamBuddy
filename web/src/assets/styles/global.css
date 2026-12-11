@@ -39,6 +39,15 @@ body.goteams-windows-desktop .linear-task-root {
   height: auto;
 }
 
+/* macOS hiddenInset 窗口顶部 38px 为窗口拖拽区；贴顶打开的 Drawer/Modal
+   必须显式声明 no-drag，否则右上角关闭按钮及顶部遮罩的点击会被拖拽拦截。 */
+.ant-drawer,
+.ant-drawer-mask,
+.ant-drawer-content-wrapper,
+.ant-modal-root .ant-modal-wrap {
+  -webkit-app-region: no-drag;
+}
+
 *::-webkit-scrollbar {
   width: 4px;
   height: 4px;

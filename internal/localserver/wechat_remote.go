@@ -1702,6 +1702,7 @@ func (w *wechatRemote) getCLIConfig(c *gin.Context) {
 		"cli_type":       cfg.CLICType,
 		"cli_model":      cfg.CLIModel,
 		"thinking_level": cfg.ThinkingLevel,
+		"context_window": cfg.ContextWindow,
 		"workspace":      workspace,
 		"enabled":        cfg.Enabled,
 	})
@@ -1714,6 +1715,7 @@ type channelCLIConfig struct {
 	CLICType      string
 	CLIModel      string
 	ThinkingLevel string
+	ContextWindow int
 	Workspace     string
 	Enabled       bool
 }
@@ -1723,32 +1725,29 @@ type channelCLIConfig struct {
 func (w *wechatRemote) readChannelCLIConfig(ctx context.Context, channelType string) channelCLIConfig {
 	var cfg channelCLIConfig
 	_ = w.db.QueryRowContext(ctx,
-		`SELECT cli_type, cli_model, thinking_level, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`,
-		channelType).Scan(&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.Workspace, &cfg.Enabled)
+		`SELECT cli_type, cli_model, thinking_level, context_window, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`,
+		channelType).Scan(&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.ContextWindow, &cfg.Workspace, &cfg.Enabled)
 	return cfg
 }
 
 // saveChannelCLIConfig 保存指定通道类型的 CLI 配置（upsert）。
-func (w *wechatRemote) saveChannelCLIConfig(ctx context.Context, channelType, cliType, cliModel, workspace string, enabled bool, thinkingLevel ...string) error {
+func (w *wechatRemote) saveChannelCLIConfig(ctx context.Context, channelType, cliType, cliModel, workspace string, enabled bool, level string, window int) error {
 	now := time.Now().UnixMilli()
 	enabledInt := 0
 	if enabled {
 		enabledInt = 1
 	}
-	level := ""
-	if len(thinkingLevel) > 0 {
-		level = thinkingLevel[0]
-	}
 	_, err := w.db.ExecContext(ctx,
-		`INSERT INTO gt_remote_channel_cli_configs (channel_type, cli_type, cli_model, thinking_level, workspace, enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO gt_remote_channel_cli_configs (channel_type, cli_type, cli_model, thinking_level, context_window, workspace, enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(channel_type) DO UPDATE SET
 		 	cli_type = excluded.cli_type,
 		 	cli_model = excluded.cli_model,
 			thinking_level = excluded.thinking_level,
+			context_window = excluded.context_window,
 		 	workspace = excluded.workspace,
 		 	enabled = excluded.enabled,
 		 	updated_at = excluded.updated_at`,
-		channelType, cliType, cliModel, level, workspace, enabledInt, now)
+		channelType, cliType, cliModel, level, window, workspace, enabledInt, now)
 	return err
 }
 
@@ -1764,6 +1763,7 @@ func (w *wechatRemote) saveChannelCLIConfig(ctx context.Context, channelType, cl
 func (w *wechatRemote) saveCLIConfig(c *gin.Context) {
 	var body struct {
 		ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow executor.ContextWindowInput `json:"context_window"`
 		CLICType      string                      `json:"cli_type"`
 		CLIModel      string                      `json:"cli_model"`
 		Workspace     string                      `json:"workspace"`
@@ -1776,12 +1776,12 @@ func (w *wechatRemote) saveCLIConfig(c *gin.Context) {
 	body.CLICType = strings.TrimSpace(body.CLICType)
 	body.CLIModel = strings.TrimSpace(body.CLIModel)
 	body.Workspace = strings.TrimSpace(body.Workspace)
-	level, err := resolveRemoteThinking(c.Request.Context(), w.db, ChannelTypeWechat, body.CLICType, body.CLIModel, body.Workspace, body.ThinkingLevel)
+	level, window, err := resolveRemoteModelOptions(c.Request.Context(), w.db, ChannelTypeWechat, body.CLICType, body.CLIModel, body.Workspace, body.ThinkingLevel, body.ContextWindow)
 	if err != nil {
 		i18n.LocalServerError(c, http.StatusBadRequest, err)
 		return
 	}
-	if err := w.saveChannelCLIConfig(c.Request.Context(), "wechat", body.CLICType, body.CLIModel, body.Workspace, body.Enabled, level); err != nil {
+	if err := w.saveChannelCLIConfig(c.Request.Context(), "wechat", body.CLICType, body.CLIModel, body.Workspace, body.Enabled, level, window); err != nil {
 		i18n.Error(c, http.StatusInternalServerError, "remote_wechat_state_error", "wechat_state_error")
 		return
 	}

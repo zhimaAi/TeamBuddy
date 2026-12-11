@@ -740,6 +740,15 @@
   "localserver_bad_request": {
     "other": "Invalid request"
   },
+  "localserver_step_execution_config_changed": {
+    "other": "The step execution settings have changed. Reload the task and try again."
+  },
+  "localserver_cli_context_window_invalid": {
+    "other": "The selected model does not support this context window. Choose a listed size or follow the CLI defaults."
+  },
+  "localserver_cli_context_window_unavailable": {
+    "other": "Could not verify the context window for this model. Read the catalog again or follow the CLI defaults."
+  },
   "localserver_cli_thinking_invalid": {
     "other": "The selected CLI or model does not support this thinking level. Select another level."
   },
@@ -830,7 +839,7 @@
     "other": "TeamBuddy history is incomplete: some content could not be saved. You can continue working; check the task history."
   },
   "localserver_codex_hooks_task_prompt": {
-    "other": "Use [$teambuddy]({{.SkillPath}}) to read the TeamBuddy local task and history and update its business status as work progresses.\n\nTask UUID: {{.TaskUUID}}\nTool: {{.Tool}}\nExecution generation (execution_index): {{.ExecutionIndex}}\nMessage reporting: native_hooks\n\n{{.OutputDirSection}}\n\nVerify the task tool and original execution generation before working. TeamBuddy native Hooks exclusively bind the session and report user messages and final replies; the Skill only reads task/history and updates business status, without binding again or reporting activities. Use the thread_id injected by the Hook. If no ID is injected or synchronization is unavailable, continue safe business work and state the synchronization status. Do not guess IDs, scan sessions, or refresh the execution generation. Stop does not mean the task is complete."
+    "other": "Use [$teambuddy]({{.SkillPath}}) to read the TeamBuddy local task and history and update its business status as work progresses.\n\nTask UUID: {{.TaskUUID}}\nTool: {{.Tool}}\nExecution generation (execution_index): {{.ExecutionIndex}}\nMessage reporting: native_hooks\n\n{{.OutputDirSection}}\n\nVerify the task tool and original execution generation before working. TeamBuddy native Hooks exclusively bind the session and report user messages and final replies; the Skill only reads task/history and updates business status, without binding again or reporting activities. For status updates, use the thread_id injected by the Hook. If the tool is codex and the Hook did not provide an ID, read CODEX_THREAD_ID from the current Codex shell ($env:CODEX_THREAD_ID in PowerShell or printenv CODEX_THREAD_ID in Bash/Zsh). Include that ID in the status update only after verifying it matches task.native_hook_thread and the task UUID, tool, and original execution generation all match. If verification fails, pause status updates, explain why, and continue safe business work. Keep the original execution generation and use the returned binding only for comparison. Do not get IDs from session history. Stop does not mean the task is complete."
   },
   "localserver_codex_hooks_activity_owned": {
     "other": "Native Hooks report messages for this session. Do not report duplicate activities."
@@ -1065,8 +1074,11 @@
   "localserver_request_invalid": {
     "other": "Invalid request"
   },
-  "localserver_qoder_ide_task_prompt": {
-    "other": "Qoder IDE: first open the task workspace {{.WorkDir}}. TeamBuddy Hooks report user messages and final replies; the Skill must not report question/result again. Read the task and update business status according to the Skill. Use only TEAMBUDDY_QODER_SESSION_ID injected by the Hook as the native session ID. If absent, pause binding and status updates and ask to restart the IDE and resend. A completed reply does not mean the task is done."
+  "localserver_qoder_app_task_prompt": {
+    "other": "Qoder App: make sure the task workspace {{.WorkDir}} is open. If TEAMBUDDY_QODER_SESSION_ID is not injected by the Hook, reopen the session and resend the launch prompt."
+  },
+  "localserver_qoder_hooks_task_prompt": {
+    "other": "Use [$teambuddy]({{.SkillPath}}) to read the TeamBuddy local task and history, and update business status according to actual progress.\n\nTask UUID: {{.TaskUUID}}\nTool type: {{.Tool}}\nExecution generation (execution_index): {{.ExecutionIndex}}\nMessage reporting: native_hooks\n\n{{.OutputDirSection}}\n\nSession binding, user messages (question), and final replies (result) are handled exclusively by TeamBuddy native Hooks; do not bind sessions or report activities through Skill or MCP. Read the task and full history first and verify the tool type and original execution generation. Before updating status, use only TEAMBUDDY_QODER_SESSION_ID injected in additionalContext by the Hook, confirm it matches task.native_hook_thread as well as the task UUID, tool type, and original execution generation, and pass that thread_id explicitly. If the ID is missing or verification fails, pause status updates and explain why. Do not automatically mark the task done when a single reply stops."
   },
   "localserver_skill_activity_content_invalid": {
     "other": "Activity content must contain 1 to 65,536 characters"

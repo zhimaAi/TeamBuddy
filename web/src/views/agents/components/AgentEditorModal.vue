@@ -176,9 +176,14 @@
             {{ model.label }}
           </a-select-option>
         </a-select>
-        <CliModelReadButton :cli-type="form.cli_type" :disabled="saving" />
+        <div class="agent-model-read">
+          <CliModelReadButton :cli-type="form.cli_type" :disabled="saving" />
+        </div>
       </a-form-item>
-      <a-form-item v-if="form.cli_type && form.model && form.model !== DEFAULT_CLI_MODEL" :label="t('components.cliThinking.title')">
+      <a-form-item v-if="isQoderCLI(form.cli_type) && form.model && form.model !== DEFAULT_CLI_MODEL" class="agent-editor-form-item">
+        <QoderModelParameters v-model="form.thinking_level" v-model:context-window="form.context_window" :cli-type="form.cli_type" :model-name="form.model" :disabled="saving" inline />
+      </a-form-item>
+      <a-form-item v-else-if="form.cli_type && form.model && form.model !== DEFAULT_CLI_MODEL" :label="t('components.cliThinking.title')">
         <CliThinkingSelect v-model="form.thinking_level" :cli-type="form.cli_type" :model-name="form.model" />
       </a-form-item>
     </a-form>
@@ -204,6 +209,8 @@ import { CloudDownloadOutlined } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import apiClient from '@/api/client'
 import CliModelReadButton from '@/components/CliModelReadButton.vue'
+import { isQoderCLI } from '@/utils/cliModelOptions'
+import QoderModelParameters from '@/components/QoderModelParameters.vue'
 import CliThinkingSelect from '@/components/CliThinkingSelect.vue'
 import { useCliThinkingSelection } from '@/composables/useCliThinkingSelection'
 import { useCLIModelCatalogStore } from '@/stores/cli-models'
@@ -253,8 +260,9 @@ const form = reactive({
   cli_type: '',
   model: '',
   thinking_level: '',
+  context_window: 0,
 })
-const { resetThinkingDrafts } = useCliThinkingSelection(() => form.cli_type, () => form.model, toRef(form, 'thinking_level'))
+const { resetThinkingDrafts } = useCliThinkingSelection(() => form.cli_type, () => form.model, toRef(form, 'thinking_level'), toRef(form, 'context_window'))
 const modelLoading = computed(() => modelDirectories.isLoading(form.cli_type))
 const modelChoices = computed(() => cliModelChoices(form.cli_type, modelDirectories.catalog(form.cli_type)?.models || [],
   form.model, t('components.cliSelect.modelDefault')))
@@ -291,6 +299,7 @@ async function initialiseForm() {
 	form.cli_type = agent?.cli_type || ''
 	form.model = props.expertMember?.model_name || (props.step ? stepModel(props.step) : '')
   form.thinking_level = agent?.thinking_level || ''
+  form.context_window = agent?.context_window || 0
   resetThinkingDrafts()
   await detectCli(false)
 }
@@ -350,6 +359,7 @@ function buildStepPayload(): StepInput {
     cli_type: form.cli_type,
     model_name: form.model.trim(),
     thinking_level: form.thinking_level,
+    context_window: form.context_window,
   }
 }
 
@@ -362,6 +372,7 @@ function buildStepFormData(payload: StepInput) {
   formData.append('cli_type', payload.cli_type)
   formData.append('model_name', payload.model_name)
   formData.append('thinking_level', payload.thinking_level || '')
+  formData.append('context_window', String(payload.context_window || 0))
   if (avatarFile.value) formData.append('avatar_file', avatarFile.value)
   return formData
 }
@@ -394,6 +405,7 @@ async function save() {
         cli_type: payload.cli_type,
         model_name: payload.model_name,
         thinking_level: payload.thinking_level,
+        context_window: payload.context_window,
       }
       await apiClient.put<PipelineStep | ExpertMember>(path, executionPayload)
 	} else if (avatarFile.value) {
@@ -662,6 +674,18 @@ function handleOpenChange(open: boolean) {
 
 .agent-modal-label-hint--flush {
   margin-left: 0;
+}
+
+.agent-model-read {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.agent-model-read :deep(.model-read-notice) {
+  width: 100%;
 }
 
 :deep(.agent-editor-form .ant-input),

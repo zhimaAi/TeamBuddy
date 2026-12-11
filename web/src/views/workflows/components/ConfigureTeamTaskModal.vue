@@ -353,6 +353,7 @@
       :initial-cli-type="form.execution_mode === 'cli' ? form.execution_tool : ''"
       :initial-model-name="form.model_name"
       :initial-thinking-level="form.thinking_level"
+      :initial-context-window="form.context_window"
       :initial-vibe-tool="form.execution_mode === 'vibe_coding' ? form.execution_tool : ''"
       @selected="applyExecutionSelection"
     />
@@ -455,6 +456,7 @@ const form = reactive({
   execution_tool: '',
   model_name: '',
   thinking_level: '',
+  context_window: 0,
   expert_group_uuid: '',
 })
 
@@ -549,6 +551,7 @@ function reset() {
     execution_tool: '',
     model_name: '',
     thinking_level: '',
+    context_window: 0,
     expert_group_uuid: '',
   })
   showChildren.value = false
@@ -597,6 +600,10 @@ function applyCreateTaskDefaults() {
     form.execution_tool = defaults.execution_tool
     form.model_name = supportsVibeModel(defaults.execution_tool)
       ? readRecentVibeModels()[defaults.execution_tool] ?? defaults.model_name ?? '' : ''
+    if ((form.execution_tool === 'qoder' || form.execution_tool === 'qoder-cn') && form.model_name === defaults.model_name) {
+      form.thinking_level = defaults.thinking_level || ''
+      form.context_window = defaults.context_window || 0
+    }
   } else if (
     executionMode === 'cli' &&
     defaults.execution_tool &&
@@ -606,6 +613,7 @@ function applyCreateTaskDefaults() {
     form.execution_tool = defaults.execution_tool
     form.model_name = defaults.model_name
     form.thinking_level = defaults.thinking_level || ''
+    form.context_window = defaults.context_window || 0
   }
 }
 
@@ -615,7 +623,8 @@ function applyExecutionSelection(selection: ExecutionModeSelection) {
   form.expert_group_uuid = selection.expertGroupUuid
   form.execution_tool = selection.tool
   form.model_name = selection.modelName
-  form.thinking_level = selection.mode === 'cli' ? selection.thinkingLevel || '' : ''
+  form.thinking_level = selection.thinkingLevel || ''
+  form.context_window = selection.contextWindow || 0
 }
 
 async function load() {
@@ -712,6 +721,7 @@ async function confirm() {
   saving.value = true
   const createdExecutionMode = form.execution_mode
   const shouldStartImmediately = startImmediately.value
+  const shouldOpenVibe = shouldStartImmediately && createdExecutionMode === 'vibe_coding'
   let started = false
   // 创建成功后弹窗可能被重置，先固定本次选定的 vibe 工具，供打开提示使用。
   const createdVibeTool = form.execution_tool
@@ -732,7 +742,8 @@ async function confirm() {
       execution_mode: form.execution_mode || undefined,
       execution_tool: form.execution_tool || undefined,
       model_name: form.model_name || undefined,
-      thinking_level: form.execution_mode === 'cli' ? form.thinking_level : undefined,
+      thinking_level: form.thinking_level || undefined,
+      context_window: form.context_window || undefined,
       expert_group_uuid: form.expert_group_uuid || undefined,
       // 关闭后该任务的产出文件不自动上报线上，需要在文件抽屉里手动上报
       sync_agent_output: syncAgentOutput.value,
@@ -756,12 +767,14 @@ async function confirm() {
       execution_tool: form.execution_tool,
       model_name: form.model_name,
       thinking_level: form.thinking_level,
+      context_window: form.context_window,
       expert_group_uuid: form.expert_group_uuid,
       // 记住本次勾选，下个团队任务配置自动沿用
       sync_agent_output: syncAgentOutput.value,
     })
     createdTaskUuid = result.uuid
-    if (shouldStartImmediately) {
+    // Vibe 任务由工具回传状态，创建后直接交给工具打开。
+    if (shouldStartImmediately && !shouldOpenVibe) {
       try {
         await apiClient.put(`/tasks/${encodeURIComponent(result.uuid)}/status`, { status: 'active' })
         started = true
@@ -771,7 +784,7 @@ async function confirm() {
         }))
       }
     }
-    if (!shouldStartImmediately || started) message.success(t('teamwork.configure.created'))
+    if (!shouldStartImmediately || shouldOpenVibe || started) message.success(t('teamwork.configure.created'))
     emit('created', result.uuid)
     emit('update:open', false)
   } catch (error) {
@@ -785,12 +798,12 @@ async function confirm() {
   } finally {
     saving.value = false
   }
-  if (!createdTaskUuid || !started) return
-  if (createdExecutionMode === 'cli') {
+  if (!createdTaskUuid) return
+  if (started && createdExecutionMode === 'cli') {
     await openCliConversation(createdTaskUuid)
     return
   }
-  if (createdExecutionMode !== 'vibe_coding') return
+  if (!shouldOpenVibe) return
   // 提示文案跟随实际选定的工具，不能固定写 Codex。
   const toolName = t(vibeToolLabelKey(createdVibeTool))
   const openResult = await openTaskVibeTool(createdTaskUuid)

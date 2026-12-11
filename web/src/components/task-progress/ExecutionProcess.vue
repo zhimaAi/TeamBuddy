@@ -202,6 +202,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatContextWindow } from '@/utils/cliModelOptions'
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   BulbOutlined,
@@ -236,6 +237,9 @@ const props = withDefaults(
     /** 本次会话使用的模型，来自 gt_task_progress.model_name */
     modelName?: string
     thinkingLevel?: string
+    contextWindow?: number
+    contextWindowSent?: number
+    contextWindowResolution?: string
     thinkingLevelSent?: string
     thinkingResolution?: string
     /** 本次会话的 token 用量；部分 CLI 不上报，此时为 0 */
@@ -604,6 +608,12 @@ const summaryChip = computed(() => {
     parts.push(t('components.cliThinking.requested', { level: props.thinkingLevel }))
     if (props.thinkingResolution === 'sent' && props.thinkingLevelSent) {
       parts.push(t('components.cliThinking.sent', { level: props.thinkingLevelSent }))
+    }
+  }
+  if (props.contextWindow) {
+    parts.push(t('components.cliModelParams.requestedWindow', { value: formatContextWindow(props.contextWindow) }))
+    if (props.contextWindowResolution === 'sent' && props.contextWindowSent) {
+      parts.push(t('components.cliModelParams.sentWindow', { value: formatContextWindow(props.contextWindowSent) }))
     }
   }
   if (toolCount.value) {

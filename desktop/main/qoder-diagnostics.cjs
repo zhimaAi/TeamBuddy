@@ -8,7 +8,7 @@ const { randomUUID } = require('node:crypto')
 // 调用方只传选定字段，不传提示词、完整环境或第三方错误正文。
 function createQoderDiagnostics(stateRoot) {
   const requestId = randomUUID()
-  const file = path.join(stateRoot, 'logs', 'qoder-ide-debug.log')
+  const file = path.join(stateRoot, 'logs', 'qoder-app-debug.log')
   let warned = false
   return (event, details = {}) => {
     try {
@@ -24,7 +24,7 @@ function createQoderDiagnostics(stateRoot) {
       fs.appendFileSync(file, line, { encoding: 'utf8', mode: 0o600 })
     } catch {
       // 排障日志不可改变启动结果；磁盘错误只提示一次，不递归写日志。
-      if (!warned) { warned = true; console.warn('Qoder IDE diagnostic log could not be written') }
+      if (!warned) { warned = true; console.warn('Qoder App diagnostic log could not be written') }
     }
   }
 }
