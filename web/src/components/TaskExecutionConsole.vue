@@ -519,7 +519,7 @@ async function startSelectedStep() {
   cliModalOpen.value = true
 }
 
-async function onCliConfirm(payload: { cli_type: string; model: string; thinking_level: string }) {
+async function onCliConfirm(payload: { cli_type: string; model: string; thinking_level: string; context_window: number }) {
   if (!selectedStep.value || activeSession.value) return
   startingStep.value = selectedStep.value.step_key
   try {

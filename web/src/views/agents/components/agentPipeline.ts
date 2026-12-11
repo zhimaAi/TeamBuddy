@@ -26,12 +26,14 @@ export interface StepInput {
   cli_type: string
   model_name: string
   thinking_level?: string
+  context_window?: number
 }
 
 export interface CloudStepExecutionInput {
   cli_type: string
   model_name: string
   thinking_level?: string
+  context_window?: number
 }
 
 export interface DeleteResponse {
@@ -70,6 +72,7 @@ export function deduplicateReusableSteps(steps: ReusablePipelineStep[]) {
       step.cli_type || '',
       stepModel(step),
       step.thinking_level || '',
+      step.context_window || 0,
     ])
     if (seen.has(fingerprint)) return false
     seen.add(fingerprint)

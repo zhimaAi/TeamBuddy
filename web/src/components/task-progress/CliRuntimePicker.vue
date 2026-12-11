@@ -52,7 +52,10 @@
           </a-spin>
         </div>
         <div class="cli-picker-models" role="group" :aria-label="t('workflows.task.progress.modelList')">
-          <CliModelReadButton :cli-type="selectedCliType" :task-uuid="taskUuid" />
+          <div class="cli-picker-models__head">
+            <span class="cli-picker-models__title">{{ t('components.cliSelect.model') }}</span>
+            <CliModelReadButton :cli-type="selectedCliType" :task-uuid="taskUuid" />
+          </div>
           <a-spin :spinning="modelLoading">
             <div
               v-for="model in visibleModelOptions"
@@ -69,10 +72,12 @@
                 :cli-type="selectedCliType"
                 :model-name="model.value"
                 :model-value="thinkingLevel || ''"
+                :context-window="contextWindow || 0"
                 :task-uuid="taskUuid"
                 :popup-z-index="1200"
                 compact
                 @update:model-value="emit('select-thinking', $event)"
+                @update:context-window="emit('select-context-window', $event)"
               />
               <img
                 v-if="model.value === selectedModelName"
@@ -123,6 +128,7 @@ const props = defineProps<{
   selectedCliType: string
   selectedModelName: string
   thinkingLevel?: string
+  contextWindow?: number
   taskUuid?: string
   modelOptions: string[]
   modelLoading: boolean
@@ -134,6 +140,7 @@ const emit = defineEmits<{
   'select-cli': [cliType: string]
   'select-model': [model: string]
   'select-thinking': [level: string]
+  'select-context-window': [tokens: number]
   'switch-execution': []
 }>()
 
@@ -357,6 +364,27 @@ function selectModel(model: string) {
   color: #8c8c8c;
   font-size: 12px;
   line-height: 20px;
+}
+
+.cli-picker-models__head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.cli-picker-models__title {
+  color: #595959;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.cli-picker-models__head :deep(.model-read-notice) {
+  grid-column: 1 / -1;
 }
 
 .cli-picker-item:focus-visible,

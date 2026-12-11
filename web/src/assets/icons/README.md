@@ -64,6 +64,8 @@
 | [`codex-logo.svg`](./codex-logo.svg) | Codex 品牌标识（紫蓝渐变） | 标识 Codex 应用 | Codex 应用入口、Codex 任务提示 | CreateLocalTaskModal、AssignExecutionModeModal、TaskDetail、VibeCodingConversationNotice |
 | [`vibe-codex-cli.svg`](./vibe-codex-cli.svg) | Codex 官方单色标识（近黑 #0D0D0D） | 标识 Codex CLI，与 Codex 应用的彩色标识区分 | Vibe Coding 的 Codex CLI 选项和对应任务头像 | useVibeCoding |
 | [`vibe-antigravity.svg`](./vibe-antigravity.svg) | 官方彩色拱形标识 | 标识 Antigravity CLI | Vibe Coding 和 CLI 列表中的 Antigravity | useVibeCoding、useCliLogo |
+| [`vibe-qoder-app.png`](./vibe-qoder-app.png) | Qoder App 官方深色圆角图标 | 标识 Qoder App 桌面应用 | Vibe Coding 中的 Qoder App 选项与任务头像 | useVibeCoding |
+| [`vibe-qoder-cn-app.png`](./vibe-qoder-cn-app.png) | Qoder CN App 官方深色圆角图标（右上角带 CN 折角标记） | 标识 Qoder CN App 桌面应用 | Vibe Coding 中的 Qoder CN App 选项与任务头像 | useVibeCoding |
 | [`vibe-coding-logo.svg`](./vibe-coding-logo.svg) | 星光加圆角方框（深灰 #595959） | Vibe Coding 执行方式标识 | Vibe Coding 执行方式入口、浅色背景上的图标 | CreateLocalTaskModal、AssignExecutionModeModal |
 | [`vibe-coding-logo-blue.svg`](./vibe-coding-logo-blue.svg) | 星光加圆角方框（蓝 #318CE2） | Vibe Coding 执行方式标识（蓝色变体） | 蓝底容器中的 Vibe Coding 标识 | VibeCodingConversationNotice |
 | [`team-login-feature-sync.svg`](./team-login-feature-sync.svg) | 方框对角带外扩箭头（蓝 #5B8DEF） | 团队连接能力：任务同步 | 团队工作登录引导卡片的能力标签 | TeamWorkLoginCard |

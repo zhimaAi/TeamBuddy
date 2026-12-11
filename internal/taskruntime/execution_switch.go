@@ -34,6 +34,7 @@ type SwitchExecutionInput struct {
 	Tool                       string
 	ModelName                  string
 	ThinkingLevel              string
+	ContextWindow              int
 	SelectedPipelineUUID       string
 	SelectedPipelineConfigJSON string
 	Pipeline                   *Snapshot
@@ -50,6 +51,7 @@ type currentExecution struct {
 	currentStepUUID      string
 	cliModel             string
 	thinkingLevel        string
+	contextWindow        int
 	workDir              string
 	taskDir              string
 	executionIndex       int
@@ -90,16 +92,12 @@ func (s *Service) ValidateExecutionSwitch(ctx context.Context, taskUUID string, 
 	if err != nil {
 		return err
 	}
-	if input.Mode == ExecutionModeCLI {
-		if err := executor.ValidateThinkingLevel(ctx, input.Tool, input.ModelName, current.workDir, input.ThinkingLevel); err != nil {
-			return err
-		}
-	} else if input.ThinkingLevel != "" {
-		return executor.ErrThinkingInvalid
+	if err := validateExecutionModelOptions(ctx, input.Mode, input.Tool, input.ModelName, current.workDir, input.ThinkingLevel, input.ContextWindow); err != nil {
+		return err
 	}
 	if input.Pipeline != nil {
 		for _, step := range input.Pipeline.Steps {
-			if err := executor.ValidateThinkingLevel(ctx, step.CLIType, step.ModelName, current.workDir, step.ThinkingLevel); err != nil {
+			if err := executor.ValidateModelExecutionOptions(ctx, step.CLIType, step.ModelName, current.workDir, step.ThinkingLevel, step.ContextWindow); err != nil {
 				return err
 			}
 		}
@@ -110,7 +108,7 @@ func (s *Service) ValidateExecutionSwitch(ctx context.Context, taskUUID string, 
 			members = append(members, *input.ExpertGroup.Leader)
 		}
 		for _, member := range members {
-			if err := executor.ValidateThinkingLevel(ctx, member.CLIType, member.ModelName, current.workDir, member.ThinkingLevel); err != nil {
+			if err := executor.ValidateModelExecutionOptions(ctx, member.CLIType, member.ModelName, current.workDir, member.ThinkingLevel, member.ContextWindow); err != nil {
 				return err
 			}
 		}
@@ -264,14 +262,18 @@ func (s *Service) ResetSwitchedExecutionStart(ctx context.Context, taskUUID stri
 func (s *Service) loadCurrentExecution(ctx context.Context, taskUUID string) (currentExecution, error) {
 	return loadCurrentExecutionRow(s.db.QueryRowContext(ctx, `SELECT execution_mode, execution_tool,
 		selected_pipeline_uuid, pipeline_snapshot_uuid, selected_expert_group_uuid,
-		expert_group_snapshot_uuid, current_step_uuid, task_dir, work_dir, execution_index
+		expert_group_snapshot_uuid, current_step_uuid, vibe_coding_model,
+		vibe_coding_thinking_level, vibe_coding_context_window,
+		task_dir, work_dir, execution_index
 		FROM gt_tasks WHERE uuid=?`, taskUUID), s.db, taskUUID)
 }
 
 func loadCurrentExecutionTx(ctx context.Context, tx *sql.Tx, taskUUID string) (currentExecution, error) {
 	return loadCurrentExecutionRow(tx.QueryRowContext(ctx, `SELECT execution_mode, execution_tool,
 		selected_pipeline_uuid, pipeline_snapshot_uuid, selected_expert_group_uuid,
-		expert_group_snapshot_uuid, current_step_uuid, task_dir, work_dir, execution_index
+		expert_group_snapshot_uuid, current_step_uuid, vibe_coding_model,
+		vibe_coding_thinking_level, vibe_coding_context_window,
+		task_dir, work_dir, execution_index
 		FROM gt_tasks WHERE uuid=?`, taskUUID), tx, taskUUID)
 }
 
@@ -284,17 +286,24 @@ type queryRower interface {
 }
 
 func loadCurrentExecutionRow(row rowScanner, query queryRower, taskUUID string) (current currentExecution, err error) {
+	var vibeModel, vibeThinking string
+	var vibeWindow int
 	err = row.Scan(&current.mode, &current.tool, &current.selectedPipelineUUID, &current.pipelineSnapshotUUID,
-		&current.selectedExpertUUID, &current.expertSnapshotUUID, &current.currentStepUUID, &current.taskDir, &current.workDir, &current.executionIndex)
+		&current.selectedExpertUUID, &current.expertSnapshotUUID, &current.currentStepUUID,
+		&vibeModel, &vibeThinking, &vibeWindow,
+		&current.taskDir, &current.workDir, &current.executionIndex)
 	if err == sql.ErrNoRows {
 		return current, ErrNotFound
 	}
 	if err != nil {
 		return current, err
 	}
+	if current.mode == ExecutionModeVibeCoding {
+		current.cliModel, current.thinkingLevel, current.contextWindow = vibeModel, vibeThinking, vibeWindow
+	}
 	if current.mode == ExecutionModeCLI {
-		_ = query.QueryRowContext(context.Background(), `SELECT model_name, thinking_level FROM gt_task_steps
-			WHERE task_uuid=? AND step_key=? LIMIT 1`, taskUUID, CLIDirectStepKey).Scan(&current.cliModel, &current.thinkingLevel)
+		_ = query.QueryRowContext(context.Background(), `SELECT model_name, thinking_level, context_window FROM gt_task_steps
+			WHERE task_uuid=? AND step_key=? LIMIT 1`, taskUUID, CLIDirectStepKey).Scan(&current.cliModel, &current.thinkingLevel, &current.contextWindow)
 	}
 	return current, nil
 }
@@ -309,9 +318,9 @@ func sameExecutionTarget(current currentExecution, input SwitchExecutionInput) b
 	case ExecutionModeExpertGroup:
 		return current.selectedExpertUUID == expertGroupUUID(input.ExpertGroup)
 	case ExecutionModeVibeCoding:
-		return current.tool == input.Tool
+		return current.tool == input.Tool && current.cliModel == input.ModelName && current.thinkingLevel == input.ThinkingLevel && current.contextWindow == input.ContextWindow
 	case ExecutionModeCLI:
-		return current.tool == input.Tool && current.cliModel == input.ModelName && current.thinkingLevel == input.ThinkingLevel
+		return current.tool == input.Tool && current.cliModel == input.ModelName && current.thinkingLevel == input.ThinkingLevel && current.contextWindow == input.ContextWindow
 	default:
 		return false
 	}
@@ -321,7 +330,7 @@ func sameCurrentExecution(left, right currentExecution) bool {
 	return left.mode == right.mode && left.tool == right.tool &&
 		left.selectedPipelineUUID == right.selectedPipelineUUID && left.pipelineSnapshotUUID == right.pipelineSnapshotUUID &&
 		left.selectedExpertUUID == right.selectedExpertUUID && left.expertSnapshotUUID == right.expertSnapshotUUID &&
-		left.currentStepUUID == right.currentStepUUID && left.cliModel == right.cliModel && left.thinkingLevel == right.thinkingLevel &&
+		left.currentStepUUID == right.currentStepUUID && left.cliModel == right.cliModel && left.thinkingLevel == right.thinkingLevel && left.contextWindow == right.contextWindow &&
 		left.executionIndex == right.executionIndex
 }
 
@@ -424,12 +433,12 @@ func (prepared preparedSwitchTarget) insert(ctx context.Context, tx *sql.Tx, tas
 			stepKey := fmt.Sprintf("step-%02d", index+1)
 			if _, err = tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 				(uuid, task_uuid, task_pipeline_snapshot_uuid, source_type, source_step_id, local_step_uuid, cloud_step_id,
-				 step_key, step_order, name, description, avatar, prompt_snapshot, cli_type, model_name, thinking_level, step_dir,
+				 step_key, step_order, name, description, avatar, prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir,
 				 status, execution_status, execution_mode, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', 'pipeline', ?, ?)`,
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', 'pipeline', ?, ?)`,
 				stepUUID, taskUUID, pipelineSnapshotUUID, prepared.input.Pipeline.SourceType, step.SourceStepID,
 				step.LocalStepID, step.CloudStepID, stepKey, index, step.Name, step.Description,
-				step.Avatar, step.Prompt, step.CLIType, step.ModelName, step.ThinkingLevel, prepared.stepDirs[index], stepStatus, now, now); err != nil {
+				step.Avatar, step.Prompt, step.CLIType, step.ModelName, step.ThinkingLevel, step.ContextWindow, prepared.stepDirs[index], stepStatus, now, now); err != nil {
 				return err
 			}
 		}
@@ -452,11 +461,11 @@ func (prepared preparedSwitchTarget) insert(ctx context.Context, tx *sql.Tx, tas
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 				(uuid, task_uuid, source_type, source_step_id, local_step_uuid, step_key, step_order, name, description,
-				 avatar, prompt_snapshot, cli_type, model_name, thinking_level, step_dir, status, execution_status, execution_mode,
+				 avatar, prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir, status, execution_status, execution_mode,
 				 member_role, task_expert_group_snapshot_uuid, created_at, updated_at)
-				VALUES (?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'idle', 'expert_group', ?, ?, ?, ?)`,
+				VALUES (?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'idle', 'expert_group', ?, ?, ?, ?)`,
 				stepUUID, taskUUID, member.UUID, member.UUID, stepKey, index, member.Name, member.Description,
-				member.Avatar, member.Prompt, member.CLIType, member.ModelName, member.ThinkingLevel, prepared.stepDirs[index], member.MemberRole,
+				member.Avatar, member.Prompt, member.CLIType, member.ModelName, member.ThinkingLevel, member.ContextWindow, prepared.stepDirs[index], member.MemberRole,
 				expertSnapshotUUID, now, now); err != nil {
 				return err
 			}
@@ -472,9 +481,9 @@ func (prepared preparedSwitchTarget) insert(ctx context.Context, tx *sql.Tx, tas
 		currentStepUUID = uuid.NewString()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO gt_task_steps
 			(uuid, task_uuid, task_pipeline_snapshot_uuid, source_type, step_key, step_order, name, description, avatar,
-			 prompt_snapshot, cli_type, model_name, thinking_level, step_dir, status, execution_status, execution_mode, created_at, updated_at)
-			VALUES (?, ?, '', 'local', ?, 0, ?, '', '', '', ?, ?, ?, '', 'active', 'idle', 'cli', ?, ?)`,
-			currentStepUUID, taskUUID, CLIDirectStepKey, CLIDirectStepName, prepared.input.Tool, prepared.input.ModelName, prepared.input.ThinkingLevel, now, now); err != nil {
+			 prompt_snapshot, cli_type, model_name, thinking_level, context_window, step_dir, status, execution_status, execution_mode, created_at, updated_at)
+			VALUES (?, ?, '', 'local', ?, 0, ?, '', '', '', ?, ?, ?, ?, '', 'active', 'idle', 'cli', ?, ?)`,
+			currentStepUUID, taskUUID, CLIDirectStepKey, CLIDirectStepName, prepared.input.Tool, prepared.input.ModelName, prepared.input.ThinkingLevel, prepared.input.ContextWindow, now, now); err != nil {
 			return err
 		}
 	case ExecutionModeVibeCoding:
@@ -483,21 +492,21 @@ func (prepared preparedSwitchTarget) insert(ctx context.Context, tx *sql.Tx, tas
 
 	// execution_index 在清空本地执行投影之前由调用方把当前这一次封存到云端。
 	// 这里只递增序号并重置新一次执行的计数，云端按新序号另存一行，旧运行记录保持不变。
-	vibeModel := ""
+	vibeModel, vibeThinking, vibeWindow := "", "", 0
 	if prepared.input.Mode == ExecutionModeVibeCoding {
-		vibeModel = prepared.input.ModelName
+		vibeModel, vibeThinking, vibeWindow = prepared.input.ModelName, prepared.input.ThinkingLevel, prepared.input.ContextWindow
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE gt_tasks SET
 		selected_pipeline_uuid=?, selected_pipeline_config_json=?, pipeline_snapshot_uuid=?,
 		selected_expert_group_uuid=?, expert_group_snapshot_uuid=?, execution_mode=?, execution_tool=?,
-		vibe_coding_session_json='{}', vibe_coding_model=?,
+		vibe_coding_session_json='{}', vibe_coding_model=?, vibe_coding_thinking_level=?, vibe_coding_context_window=?,
 		status=?, execution_status='idle', current_step_uuid=?, current_step_completed=0,
 		cli_type='', current_step_key='', execution_summary='', cloud_workflow_snapshot_hash='', model_name='',
 		input_tokens=0, output_tokens=0, total_tokens=0, conversation_rounds=0,
 		execution_index=execution_index+1,
 		started_at=0, finished_at=0, updated_at=? WHERE uuid=?`,
 		selectedPipelineUUID, selectedPipelineConfigJSON, pipelineSnapshotUUID, selectedExpertUUID, expertSnapshotUUID,
-		prepared.input.Mode, prepared.input.Tool, vibeModel, status, currentStepUUID, now, taskUUID)
+		prepared.input.Mode, prepared.input.Tool, vibeModel, vibeThinking, vibeWindow, status, currentStepUUID, now, taskUUID)
 	if err != nil {
 		return err
 	}

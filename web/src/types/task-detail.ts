@@ -18,6 +18,7 @@ export type TaskWithDetails = LocalTask & {
   // CLI 直接执行来自隐式步骤；Vibe Coding 来自独立保存的启动模型配置。
   execution_model?: string
   thinking_level?: string
+  context_window?: number
   selected_pipeline_uuid?: string
   pipeline_avatar_snapshot?: string
   selected_expert_group_uuid?: string

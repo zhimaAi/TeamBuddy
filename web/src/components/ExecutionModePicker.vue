@@ -19,11 +19,11 @@
     </slot>
 
     <template #overlay>
-      <div
-        class="exec-mode-panel scrollbar--subtle"
-        role="menu"
-        @click.stop
-      >
+      <div ref="overlayRef" class="exec-mode-overlay" @click.stop>
+        <div
+          class="exec-mode-panel scrollbar--subtle"
+          role="menu"
+        >
         <!-- 流水线 -->
         <div class="mode-section-heading">
           <PipelineFlowIcon class="section-icon" />
@@ -144,6 +144,10 @@
               v-if="supportsVibeModel(tool.id)"
               :tool="tool.id"
               :model-value="vibeModels[tool.id] || ''"
+              :thinking-level="isQoderCLI(tool.id) && modelValue?.executionTool === tool.id ? modelValue.thinkingLevel : undefined"
+              :context-window="isQoderCLI(tool.id) && modelValue?.executionTool === tool.id ? modelValue.contextWindow : undefined"
+              :get-popup-container="getVibePopoverContainer"
+              @apply-qoder="selectVibeTool(tool.id, $event.modelName, $event)"
               :selected="modelValue?.mode === 'vibe_coding' && modelValue.executionTool === tool.id"
               :disabled="vibeToolDisabled(tool.id)"
               @update:model-value="selectVibeTool(tool.id, $event)"
@@ -181,8 +185,10 @@
             :disabled="!selectedCliType"
             size="small"
           />
-          <CliModelReadButton :cli-type="selectedCliType" />
-          <CliThinkingSelect v-if="selectedCliType && selectedCliModel" v-model="selectedThinkingLevel" :cli-type="selectedCliType" :model-name="selectedCliModel" />
+          <div class="direct-cli-toolbar">
+            <CliModelReadButton :cli-type="selectedCliType" />
+            <CliThinkingSelect v-if="selectedCliType && selectedCliModel" v-model="selectedThinkingLevel" v-model:context-window="selectedContextWindow" :cli-type="selectedCliType" :model-name="selectedCliModel" />
+          </div>
           <button
             type="button"
             class="cli-confirm-btn"
@@ -191,6 +197,7 @@
           >
             {{ t('common.actions.confirm') }}
           </button>
+        </div>
         </div>
       </div>
     </template>
@@ -215,7 +222,7 @@ import vibeCodingLogo from '@/assets/icons/vibe-coding-logo.svg'
 import cliExecutionLogo from '@/assets/icons/task-composer-cli.svg'
 import { usePipelineStore } from '@/stores/pipeline'
 import { useExpertGroupStore } from '@/stores/expert-group'
-import { DEFAULT_CLI_MODEL } from '@/utils/cliModelOptions'
+import { DEFAULT_CLI_MODEL, formatContextWindow, isQoderCLI } from '@/utils/cliModelOptions'
 import { useCliModelOptions } from '@/composables/useCliModelOptions'
 import { isDesktopRuntime } from '@/composables/useDesktop'
 import { ensureCodexSync, syncError } from '@/composables/useCodexSync'
@@ -240,6 +247,7 @@ export interface ExecutionModeSelection {
   executionTool?: string
   modelName?: string
   thinkingLevel?: string
+  contextWindow?: number
   displayName: string
   avatar?: string
 }
@@ -275,6 +283,10 @@ const {
 } = useCliModelOptions(selectedCliType)
 
 const isOpen = ref(false)
+const overlayRef = ref<HTMLElement | null>(null)
+function getVibePopoverContainer() {
+  return overlayRef.value || document.body
+}
 const { vibeModels, resetVibeModels, setVibeModel, selectedVibeModel } = useVibeModelPreferences()
 let vibeSelectionRequest = 0
 onBeforeUnmount(() => { vibeSelectionRequest++ })
@@ -286,7 +298,8 @@ const codexCapability = ref<VibeToolsCapability>({ available: true })
 
 const selectedCliModel = ref('')
 const selectedThinkingLevel = ref('')
-const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedCliType.value, () => selectedCliModel.value, selectedThinkingLevel)
+const selectedContextWindow = ref(0)
+const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedCliType.value, () => selectedCliModel.value, selectedThinkingLevel, selectedContextWindow)
 
 const pipelines = computed(() => pipelineStore.pipelines)
 const pipelineLoading = computed(() => pipelineStore.loading)
@@ -317,6 +330,7 @@ watch(
       if (val.executionTool) selectedCliType.value = val.executionTool
       if (val.modelName) selectedCliModel.value = val.modelName
       selectedThinkingLevel.value = val.thinkingLevel || ''
+      selectedContextWindow.value = val.contextWindow || 0
       resetThinkingDrafts()
     }
   },
@@ -364,7 +378,7 @@ function vibeToolDisabledReason(tool: string) {
   return vibeCapability(tool)?.message || codexCapability.value.message || t('workflows.task.codex.capabilityUnavailable')
 }
 
-async function selectVibeTool(tool: VibeCodingToolId, model?: string) {
+async function selectVibeTool(tool: VibeCodingToolId, model?: string, parameters?: { thinkingLevel: string; contextWindow: number }) {
   if (vibeToolDisabled(tool)) return
   const toolName = t(vibeToolLabelKey(tool))
   const request = ++vibeSelectionRequest
@@ -383,11 +397,19 @@ async function selectVibeTool(tool: VibeCodingToolId, model?: string) {
     catch (e) { message.error(syncError(e)); return }
   }
   writeRecentVibeTool(tool)
+  const thinkingLevel = isQoderCLI(tool) && modelName
+    ? parameters?.thinkingLevel ?? (props.modelValue?.executionTool === tool && props.modelValue.modelName === modelName ? props.modelValue.thinkingLevel : undefined)
+    : undefined
+  const contextWindow = isQoderCLI(tool) && modelName
+    ? parameters?.contextWindow ?? (props.modelValue?.executionTool === tool && props.modelValue.modelName === modelName ? props.modelValue.contextWindow : undefined)
+    : undefined
   const selection: ExecutionModeSelection = {
     mode: 'vibe_coding',
     executionTool: tool,
     modelName,
-    displayName: [`${t('workflows.task.create.vibeCodingMode')} · ${toolName}`, modelName].filter(Boolean).join(' · '),
+    thinkingLevel,
+    contextWindow,
+    displayName: [`${t('workflows.task.create.vibeCodingMode')} · ${toolName}`, modelName, thinkingLevel, contextWindow && formatContextWindow(contextWindow)].filter(Boolean).join(' · '),
   }
   emit('update:modelValue', selection)
   emit('select', selection)
@@ -406,6 +428,7 @@ function confirmCliSelection() {
     executionTool: selectedCliType.value,
     modelName: selectedCliModel.value,
     thinkingLevel: selectedThinkingLevel.value,
+    contextWindow: selectedContextWindow.value,
     displayName: `${t('workflows.task.common.directExecution')} · ${cliName} (${modelLabel(selectedCliModel.value)})`,
   }
   emit('update:modelValue', selection)
@@ -434,14 +457,15 @@ onMounted(() => {
     selectedCliType.value = props.modelValue.executionTool
     selectedCliModel.value = props.modelValue.modelName || DEFAULT_CLI_MODEL
     selectedThinkingLevel.value = props.modelValue.thinkingLevel || ''
+    selectedContextWindow.value = props.modelValue.contextWindow || 0
     resetThinkingDrafts()
   }
 })
 </script>
 
 <style scoped>
-.vibe-tool-button { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.vibe-tool-button:disabled { color: #bfbfbf; cursor: not-allowed; }
+.vibe-tool-button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; flex: 1; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.vibe-tool-button:disabled { color: #8c8c8c; cursor: not-allowed; }
 .vibe-tool-button:focus-visible { outline: 2px solid #3157e2; outline-offset: 2px; }
 .exec-mode-default-trigger {
   display: inline-flex;
@@ -459,14 +483,14 @@ onMounted(() => {
 }
 
 .exec-mode-default-trigger:hover {
-  background: #f0f0f0;
-  border-color: #d1d5db;
+  background: #f5f6f8;
+  border-color: #d9d9d9;
 }
 
 .exec-mode-default-trigger.is-selected {
-  background: #f0f7ff;
-  border-color: #bfdbfe;
-  color: #2563eb;
+  background: #e5efff;
+  border-color: #9bbaf8;
+  color: #3157e2;
 }
 
 .trigger-text {
@@ -474,6 +498,10 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.exec-mode-overlay {
+  position: relative;
 }
 
 .exec-mode-panel {
@@ -526,27 +554,33 @@ onMounted(() => {
 
 .mode-item {
   width: 100%;
+  min-height: 34px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: #262626;
   font-size: 13px;
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 .mode-item:hover:not(:disabled) {
-  background: #f5f5f5;
+  background: #f5f6f8;
 }
 
 .mode-item.is-selected {
-  background: #f0f7ff;
-  color: #2563eb;
+  background: #e5efff;
+  color: #3157e2;
+}
+
+.mode-item:focus-visible {
+  outline: 2px solid #3157e2;
+  outline-offset: 1px;
 }
 
 .mode-item:disabled {
@@ -581,7 +615,7 @@ onMounted(() => {
 }
 
 .check-icon {
-  color: #2563eb;
+  color: #3157e2;
   font-size: 13px;
 }
 
@@ -592,6 +626,21 @@ onMounted(() => {
   padding: 6px 8px;
 }
 
+.direct-cli-toolbar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.direct-cli-toolbar :deep(.model-read-btn) {
+  justify-self: start;
+}
+
+.direct-cli-toolbar :deep(.model-read-notice) {
+  grid-column: 1 / -1;
+}
+
 .cli-select {
   width: 100%;
 }
@@ -600,21 +649,31 @@ onMounted(() => {
   margin-top: 2px;
   height: 28px;
   padding: 0 12px;
-  background: #2563eb;
+  background: #3157e2;
   color: #ffffff;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 13px;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 180ms ease;
 }
 
 .cli-confirm-btn:hover:not(:disabled) {
-  background: #1d4ed8;
+  background: #2747c2;
+}
+
+.cli-confirm-btn:focus-visible {
+  outline: 2px solid #3157e2;
+  outline-offset: 2px;
 }
 
 .cli-confirm-btn:disabled {
   background: #d9d9d9;
   cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  .exec-mode-default-trigger,
+  .mode-item,
+  .cli-confirm-btn { transition: none; }
 }
 </style>

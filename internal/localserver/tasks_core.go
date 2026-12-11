@@ -29,6 +29,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"goteams-client/internal/applog"
+	"goteams-client/internal/executor"
 	"goteams-client/internal/expertgroup"
 	"goteams-client/internal/i18n"
 	"goteams-client/internal/taskruntime"
@@ -141,6 +142,8 @@ func annotateExecutionModeError(err error) error {
 		return nil
 	}
 	switch {
+	case errors.Is(err, executor.ErrContextWindowInvalid), errors.Is(err, executor.ErrContextWindowUnavailable):
+		return newCoreStatusError(http.StatusBadRequest, "", "", err)
 	case errors.Is(err, taskruntime.ErrVibeModelInvalid):
 		return newCoreStatusError(http.StatusBadRequest, "localserver_vibe_model_invalid", "vibe_model_invalid", err)
 	case errors.Is(err, taskruntime.ErrNotFound):
@@ -278,7 +281,7 @@ func (h *TasksHandler) assignExecutionModeCore(ctx context.Context, taskUUID str
 		h.pushTaskSync(taskUUID)
 		return ExecutionModeResult{Response: response}, nil
 	case taskruntime.ExecutionModeVibeCoding:
-		if err := taskruntime.NewService(h.taskDB(), h.taskRoot).AssignVibeCoding(ctx, taskUUID, input.Tool, input.ModelName, input.Start); err != nil {
+		if err := taskruntime.NewService(h.taskDB(), h.taskRoot).AssignVibeCoding(ctx, taskUUID, input.Tool, input.ModelName, input.Start, input.ThinkingLevel, input.ContextWindow); err != nil {
 			return ExecutionModeResult{}, annotateExecutionModeError(err)
 		}
 		if input.Start {
@@ -291,7 +294,7 @@ func (h *TasksHandler) assignExecutionModeCore(ctx context.Context, taskUUID str
 		return ExecutionModeResult{Response: gin.H{"assigned": true, "execution_mode": input.Mode, "execution_tool": input.Tool}}, nil
 	case taskruntime.ExecutionModeCLI:
 		if err := taskruntime.NewService(h.taskDB(), h.taskRoot).AssignCLI(
-			ctx, taskUUID, input.Tool, input.ModelName, input.Start, input.ThinkingLevel,
+			ctx, taskUUID, input.Tool, input.ModelName, input.Start, input.ThinkingLevel, input.ContextWindow,
 		); err != nil {
 			return ExecutionModeResult{}, annotateExecutionModeError(err)
 		}
@@ -338,11 +341,17 @@ func (h *TasksHandler) switchExecutionModeCore(ctx context.Context, taskUUID str
 	replacement := taskruntime.SwitchExecutionInput{
 		Mode: input.Mode, Tool: input.Tool, ModelName: input.ModelName,
 		ThinkingLevel:        input.ThinkingLevel.Value,
+		ContextWindow:        input.ContextWindow.Value,
 		RebindExecutionIndex: input.RebindExecutionIndex,
 		SelectedPipelineUUID: input.PipelineUUID,
 	}
-	if !input.ThinkingLevel.Present && input.Mode == taskruntime.ExecutionModeCLI && before["execution_tool"] == input.Tool && before["model_name"] == input.ModelName {
-		replacement.ThinkingLevel, _ = before["thinking_level"].(string)
+	if input.Mode == taskruntime.ExecutionModeCLI && before["execution_tool"] == input.Tool && before["model_name"] == input.ModelName {
+		if !input.ThinkingLevel.Present {
+			replacement.ThinkingLevel, _ = before["thinking_level"].(string)
+		}
+		if !input.ContextWindow.Present {
+			replacement.ContextWindow, _ = before["context_window"].(int)
+		}
 	}
 	switch input.Mode {
 	case taskruntime.ExecutionModePipeline:
@@ -449,6 +458,7 @@ func (h *TasksHandler) switchExecutionModeCore(ctx context.Context, taskUUID str
 func (h *TasksHandler) executionModeState(ctx context.Context, taskUUID string) (gin.H, error) {
 	var mode, tool, status string
 	var modelName, thinkingLevel sql.NullString
+	var contextWindow int
 	if err := h.taskDB().QueryRowContext(ctx,
 		`SELECT execution_mode, execution_tool, status FROM gt_tasks WHERE uuid=?`, taskUUID).
 		Scan(&mode, &tool, &status); err != nil {
@@ -456,8 +466,8 @@ func (h *TasksHandler) executionModeState(ctx context.Context, taskUUID string) 
 	}
 	if strings.EqualFold(mode, taskruntime.ExecutionModeCLI) {
 		_ = h.taskDB().QueryRowContext(ctx,
-			`SELECT model_name, thinking_level FROM gt_task_steps WHERE task_uuid=? AND step_key=? LIMIT 1`,
-			taskUUID, taskruntime.CLIDirectStepKey).Scan(&modelName, &thinkingLevel)
+			`SELECT model_name, thinking_level, context_window FROM gt_task_steps WHERE task_uuid=? AND step_key=? LIMIT 1`,
+			taskUUID, taskruntime.CLIDirectStepKey).Scan(&modelName, &thinkingLevel, &contextWindow)
 	}
 	return gin.H{
 		"task_uuid":      taskUUID,
@@ -465,6 +475,7 @@ func (h *TasksHandler) executionModeState(ctx context.Context, taskUUID string) 
 		"execution_tool": tool,
 		"model_name":     modelName.String,
 		"thinking_level": thinkingLevel.String,
+		"context_window": contextWindow,
 		"status":         status,
 	}, nil
 }

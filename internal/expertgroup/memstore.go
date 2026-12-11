@@ -162,6 +162,7 @@ func (m *CloudMemStore) ReplaceAll(sourceKey string, items []CloudGroupInput, sc
 					member.ModelName = prev.ModelName
 				}
 				member.ThinkingLevel = executor.ResolveThinkingLevel(executor.ThinkingLevelInput{}, member.CLIType, member.ModelName, prev.CLIType, prev.ModelName, prev.ThinkingLevel)
+				member.ContextWindow = executor.ResolveContextWindow(executor.ContextWindowInput{}, member.CLIType, member.ModelName, prev.CLIType, prev.ModelName, prev.ContextWindow)
 				member.CreatedAt = prev.CreatedAt
 			}
 			if role == RoleLeader {
@@ -235,7 +236,7 @@ func (m *CloudMemStore) Get(groupUUID string) (*CloudGroup, bool) {
 // of one cloud expert-group member, mirroring pipeline.MemStore.UpdateStep. Cloud-side
 // orchestration fields (name/avatar/prompt/role) stay untouched: the cloud is the source
 // of truth for them, the client only wires how the member actually runs locally.
-func (m *CloudMemStore) UpdateMemberExecution(groupUUID, memberUUID, cliType, modelName string, thinking executor.ThinkingLevelInput) (*Member, error) {
+func (m *CloudMemStore) UpdateMemberExecution(groupUUID, memberUUID, cliType, modelName string, thinking executor.ThinkingLevelInput, contextWindow executor.ContextWindowInput) (*Member, error) {
 	cliType = strings.TrimSpace(cliType)
 	modelName = strings.TrimSpace(modelName)
 	if cliType == "" || modelName == "" {
@@ -250,6 +251,7 @@ func (m *CloudMemStore) UpdateMemberExecution(groupUUID, memberUUID, cliType, mo
 	now := time.Now().UnixMilli()
 	if group.Leader != nil && group.Leader.UUID == memberUUID {
 		group.Leader.ThinkingLevel = executor.ResolveThinkingLevel(thinking, cliType, modelName, group.Leader.CLIType, group.Leader.ModelName, group.Leader.ThinkingLevel)
+		group.Leader.ContextWindow = executor.ResolveContextWindow(contextWindow, cliType, modelName, group.Leader.CLIType, group.Leader.ModelName, group.Leader.ContextWindow)
 		group.Leader.CLIType = cliType
 		group.Leader.ModelName = modelName
 		group.Leader.UpdatedAt = now
@@ -260,6 +262,7 @@ func (m *CloudMemStore) UpdateMemberExecution(groupUUID, memberUUID, cliType, mo
 	for i := range group.Members {
 		if group.Members[i].UUID == memberUUID {
 			group.Members[i].ThinkingLevel = executor.ResolveThinkingLevel(thinking, cliType, modelName, group.Members[i].CLIType, group.Members[i].ModelName, group.Members[i].ThinkingLevel)
+			group.Members[i].ContextWindow = executor.ResolveContextWindow(contextWindow, cliType, modelName, group.Members[i].CLIType, group.Members[i].ModelName, group.Members[i].ContextWindow)
 			group.Members[i].CLIType = cliType
 			group.Members[i].ModelName = modelName
 			group.Members[i].UpdatedAt = now
@@ -274,7 +277,7 @@ func (m *CloudMemStore) UpdateMemberExecution(groupUUID, memberUUID, cliType, mo
 // BatchUpdateMemberExecution applies one CLI and model to every selected cloud
 // member, including the leader. It validates the whole selection before writing,
 // matching the local SQLite batch path.
-func (m *CloudMemStore) BatchUpdateMemberExecution(groupUUID string, memberUUIDs []string, cliType, modelName string, thinking executor.ThinkingLevelInput) (*Group, error) {
+func (m *CloudMemStore) BatchUpdateMemberExecution(groupUUID string, memberUUIDs []string, cliType, modelName string, thinking executor.ThinkingLevelInput, contextWindow executor.ContextWindowInput) (*Group, error) {
 	cliType = strings.TrimSpace(cliType)
 	modelName = strings.TrimSpace(modelName)
 	if cliType == "" || modelName == "" {
@@ -297,6 +300,7 @@ func (m *CloudMemStore) BatchUpdateMemberExecution(groupUUID string, memberUUIDs
 	now := time.Now().UnixMilli()
 	for _, member := range targets {
 		member.ThinkingLevel = executor.ResolveThinkingLevel(thinking, cliType, modelName, member.CLIType, member.ModelName, member.ThinkingLevel)
+		member.ContextWindow = executor.ResolveContextWindow(contextWindow, cliType, modelName, member.CLIType, member.ModelName, member.ContextWindow)
 		member.CLIType = cliType
 		member.ModelName = modelName
 		member.UpdatedAt = now

@@ -60,6 +60,10 @@ func Key(err error) (string, string) {
 		return "codex_reply_key_error", "codex_reply_key_error"
 	case errors.Is(err, cloudsync.ErrCodexPrivacySize):
 		return "codex_reply_size_error", "codex_reply_size_error"
+	case errors.Is(err, executor.ErrContextWindowInvalid):
+		return "localserver_cli_context_window_invalid", "cli_context_window_invalid"
+	case errors.Is(err, executor.ErrContextWindowUnavailable):
+		return "localserver_cli_context_window_unavailable", "cli_context_window_unavailable"
 	case errors.Is(err, executor.ErrThinkingInvalid):
 		return "localserver_cli_thinking_invalid", "cli_thinking_invalid"
 	case errors.Is(err, executor.ErrThinkingUnavailable):
@@ -86,6 +90,8 @@ func Key(err error) (string, string) {
 		return "localserver_vibe_model_invalid", "vibe_model_invalid"
 	case errors.Is(err, taskruntime.ErrExecutionModeConflict):
 		return "localserver_execution_mode_conflict", "execution_mode_conflict"
+	case errors.Is(err, taskruntime.ErrStepExecutionConfigChanged):
+		return "localserver_step_execution_config_changed", "step_execution_config_changed"
 	case errors.Is(err, taskruntime.ErrExecutionModeUnsupported):
 		return "localserver_execution_mode_unsupported", "execution_mode_unsupported"
 	case errors.Is(err, taskruntime.ErrWorkDirRequired):

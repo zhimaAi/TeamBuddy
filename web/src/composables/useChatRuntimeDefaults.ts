@@ -2,6 +2,7 @@ export interface ChatRuntimeSelection {
   cli_type: string
   model_name: string
   thinking_level?: string
+  context_window?: number
 }
 
 const STORAGE_KEY = 'goteams.chatComposer.lastRuntime'
@@ -19,6 +20,7 @@ function readStore(): Record<string, ChatRuntimeSelection> {
         cli_type: typeof value.cli_type === 'string' ? value.cli_type : '',
         model_name: typeof value.model_name === 'string' ? value.model_name : '',
         thinking_level: typeof value.thinking_level === 'string' ? value.thinking_level : undefined,
+        context_window: typeof value.context_window === 'number' ? value.context_window : undefined,
       }
     }
     return store
@@ -51,6 +53,7 @@ export function useChatRuntimeDefaults() {
         cli_type: selection.cli_type,
         model_name: selection.model_name || '',
         thinking_level: selection.thinking_level,
+        context_window: selection.context_window,
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
     } catch {

@@ -549,9 +549,6 @@ func (s *SkillSurface) lookupVibeTools(c *gin.Context) {
 			execPath, err := executor.ResolveVibeCodingExecutable(tool)
 			payload["installed"] = err == nil && execPath != ""
 		}
-		if tool == taskruntime.ExecutionToolQoderIDE {
-			delete(payload, "installed")
-		}
 		items = append(items, indexItem(idx+1, payload))
 	}
 	c.JSON(http.StatusOK, lookupItems(items))

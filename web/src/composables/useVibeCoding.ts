@@ -1,17 +1,21 @@
 import codexAppLogo from '@/assets/icons/codex-logo.svg'
 import genericLogo from '@/assets/icons/knowledge-settings.svg'
 import antigravityLogo from '@/assets/icons/vibe-antigravity.svg'
+import qoderAppLogo from '@/assets/icons/vibe-qoder-app.png'
+import qoderCNAppLogo from '@/assets/icons/vibe-qoder-cn-app.png'
 import { cliLogo } from '@/composables/useCliLogo'
 
 export const VIBE_CODING_TOOLS = [
   { id: 'codex', cliType: '', launch: 'app' },
   { id: 'antigravity_app', cliType: '', launch: 'app' },
-  { id: 'qoder_ide', cliType: '', launch: 'app' },
+  { id: 'qoder_app', cliType: '', launch: 'app' },
+  { id: 'qoder_cn_app', cliType: '', launch: 'app' },
   { id: 'generic', cliType: '', launch: 'clipboard' },
   { id: 'codex_cli', cliType: 'codex', launch: 'terminal' },
   { id: 'pi', cliType: 'pi', launch: 'terminal' },
   { id: 'antigravity', cliType: 'antigravity', launch: 'terminal' },
   { id: 'qoder', cliType: 'qoder', launch: 'terminal' },
+  { id: 'qoder-cn', cliType: 'qoder-cn', launch: 'terminal' },
   { id: 'codebuddy', cliType: 'codebuddy', launch: 'terminal' },
   { id: 'claude', cliType: 'claude', launch: 'terminal' },
 ] as const
@@ -21,7 +25,7 @@ export type VibeCodingToolId = (typeof VIBE_CODING_TOOLS)[number]['id']
 const RECENT_VIBE_TOOL_KEY = 'goteams.vibe-coding.recent-tool'
 
 export function supportsVibeModel(tool: string) {
-  return ['codex_cli', 'pi', 'antigravity', 'qoder', 'codebuddy'].includes(tool)
+  return ['codex_cli', 'pi', 'antigravity', 'qoder', 'qoder-cn', 'codebuddy'].includes(tool)
 }
 
 export function vibeToolDefinition(tool: string) {
@@ -51,7 +55,9 @@ const VIBE_TOOL_LOGOS: Record<VibeCodingToolId, string> = {
   antigravity: antigravityLogo,
   antigravity_app: antigravityLogo,
   qoder: cliLogo('qoder'),
-  qoder_ide: cliLogo('qoder'),
+  'qoder-cn': cliLogo('qoder'),
+  qoder_app: qoderAppLogo,
+  qoder_cn_app: qoderCNAppLogo,
   codebuddy: cliLogo('codebuddy'),
   claude: cliLogo('claude'),
 }

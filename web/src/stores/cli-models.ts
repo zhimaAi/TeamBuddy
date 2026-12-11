@@ -58,7 +58,7 @@ export const useCLIModelCatalogStore = defineStore('cli-model-catalog', () => {
         // 本机登录状态由 CLI 共享；退出后清除同工具其他入口的旧能力，不改已保存的选择。
         if (result.catalog_meta?.reason === 'login_required') {
           invalidate(cliType, undefined, key)
-        } else if (cliType === 'antigravity' && result.catalog_meta?.state === 'fresh') {
+        } else if (result.catalog_meta?.state === 'fresh' && !result.catalog_meta.reason) {
           // 成功重读后撤掉其他入口的旧登录提示，仍按入口单独读取能力。
           for (const [otherKey, entry] of Object.entries(entries.value)) {
             if (entry.cliType === cliType && entry.catalog?.catalog_meta?.reason === 'login_required') {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,6 +249,7 @@ type stepExecutionConfig struct {
 	Model         string                      `json:"model"`
 	ModelName     string                      `json:"model_name"`
 	ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level,omitzero"`
+	ContextWindow executor.ContextWindowInput `json:"context_window,omitzero"`
 }
 
 type pipelineAssignmentInput struct {
@@ -305,7 +307,8 @@ func (h *TasksHandler) snapshotFromPipeline(ctx context.Context, input pipelineA
 		}
 		snapshotStep := taskruntime.SnapshotStep{SourceStepID: step.UUID, LocalStepID: step.UUID,
 			Name: step.Name, Description: step.Description, Avatar: step.Avatar, Prompt: step.Prompt,
-			CLIType: cliType, ModelName: model, ThinkingLevel: executor.ResolveThinkingLevel(config.ThinkingLevel, cliType, model, step.CLIType, step.ModelName, step.ThinkingLevel), SortOrder: step.SortOrder}
+			CLIType: cliType, ModelName: model, ThinkingLevel: executor.ResolveThinkingLevel(config.ThinkingLevel, cliType, model, step.CLIType, step.ModelName, step.ThinkingLevel),
+			ContextWindow: executor.ResolveContextWindow(config.ContextWindow, cliType, model, step.CLIType, step.ModelName, step.ContextWindow), SortOrder: step.SortOrder}
 		if pipe.SourceType == "cloud" {
 			snapshotStep.SourceStepID = step.CloudStepID
 			snapshotStep.LocalStepID = ""
@@ -829,7 +832,8 @@ func (h *TasksHandler) listTasks(c *gin.Context) {
 		t.cloud_agent_name_snapshot, t.project_uuid, COALESCE(pr.name,''), COALESCE(pr.icon,''), t.selected_pipeline_uuid,
 		t.pipeline_snapshot_uuid, t.execution_mode, t.execution_tool, t.vibe_coding_session_json, t.execution_index,
 		CASE WHEN t.execution_mode='cli' THEN COALESCE((SELECT model_name FROM gt_task_steps WHERE uuid=t.current_step_uuid),'') ELSE t.vibe_coding_model END,
-		COALESCE((SELECT thinking_level FROM gt_task_steps WHERE uuid=t.current_step_uuid AND t.execution_mode='cli'),''),
+		CASE WHEN t.execution_mode='cli' THEN COALESCE((SELECT thinking_level FROM gt_task_steps WHERE uuid=t.current_step_uuid),'') ELSE t.vibe_coding_thinking_level END,
+		CASE WHEN t.execution_mode='cli' THEN COALESCE((SELECT context_window FROM gt_task_steps WHERE uuid=t.current_step_uuid),0) ELSE t.vibe_coding_context_window END,
 		COALESCE(NULLIF(ps.name,''), sel.name, ''), COALESCE(NULLIF(ps.avatar,''), sel.avatar, ''),
 		t.selected_expert_group_uuid, t.expert_group_snapshot_uuid, COALESCE(egs.name, eg.name, ''), COALESCE(egs.avatar, eg.avatar, ''),
 		t.priority, t.planned_start_date, t.planned_end_date
@@ -949,6 +953,7 @@ func (h *TasksHandler) listTasks(c *gin.Context) {
 		ExecutionTool             string              `json:"execution_tool"`
 		ExecutionModel            string              `json:"execution_model"`
 		ThinkingLevel             string              `json:"thinking_level"`
+		ContextWindow             int                 `json:"context_window"`
 		ExecutionToolName         string              `json:"execution_tool_name,omitempty"`
 		ExecutionBound            bool                `json:"execution_bound"`
 		ExecutionIndex            int                 `json:"execution_index"`
@@ -970,7 +975,7 @@ func (h *TasksHandler) listTasks(c *gin.Context) {
 		//The front end gets the "ghost task" with an empty UUID.
 		if err := rows.Scan(&t.UUID, &t.Title, &t.Status, &t.ExecutionStatus, &t.AgentID, &t.WorkItemType, &t.WorkItemID,
 			&t.CreatedAt, &t.UpdatedAt, &t.ContentSnapshot, &t.AgentNameSnapshot, &t.ProjectUUID, &t.ProjectName, &t.ProjectIcon,
-			&t.SelectedPipelineUUID, &t.PipelineSnapshotUUID, &t.ExecutionMode, &t.ExecutionTool, &sessionJSON, &t.ExecutionIndex, &t.ExecutionModel, &t.ThinkingLevel,
+			&t.SelectedPipelineUUID, &t.PipelineSnapshotUUID, &t.ExecutionMode, &t.ExecutionTool, &sessionJSON, &t.ExecutionIndex, &t.ExecutionModel, &t.ThinkingLevel, &t.ContextWindow,
 			&t.PipelineNameSnapshot, &t.PipelineAvatarSnapshot, &t.SelectedExpertGroupUUID, &t.ExpertGroupSnapshotUUID,
 			&t.ExpertGroupNameSnapshot, &t.ExpertGroupAvatarSnapshot, &t.Priority, &t.PlannedStartDate, &t.PlannedEndDate); err != nil {
 			i18n.LocalServerError(c, http.StatusInternalServerError, err)
@@ -1078,10 +1083,12 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 	var createdFromConversation bool
 	var awaitingMessage bool
 	var createdAt, updatedAt, workspaceID int64
+	var vibeThinkingLevel string
+	var vibeContextWindow int
 	err := h.taskDB().QueryRowContext(ctx,
 		`SELECT t.uuid, t.title, t.content_snapshot, t.status, t.execution_status, t.source_type, t.cloud_source_key, t.cloud_agent_id, t.cli_type,
 		        t.work_item_type, t.work_item_id, COALESCE(t.workspace_id,0), t.work_dir, t.task_dir, t.current_step_uuid, t.current_step_completed,
-		        t.selected_pipeline_uuid, t.pipeline_snapshot_uuid, t.execution_mode, t.execution_tool, t.vibe_coding_session_json, t.execution_index, t.vibe_coding_model, COALESCE(NULLIF(p.name,''), sel.name, ''),
+		        t.selected_pipeline_uuid, t.pipeline_snapshot_uuid, t.execution_mode, t.execution_tool, t.vibe_coding_session_json, t.execution_index, t.vibe_coding_model, t.vibe_coding_thinking_level, t.vibe_coding_context_window, COALESCE(NULLIF(p.name,''), sel.name, ''),
 		        COALESCE(NULLIF(p.avatar,''), sel.avatar, ''), t.selected_expert_group_uuid, t.expert_group_snapshot_uuid,
 		        COALESCE(egs.name, eg.name, ''), COALESCE(egs.avatar, eg.avatar, ''), t.project_uuid, COALESCE(pr.name,''), COALESCE(pr.icon,''),
 		        t.priority, t.planned_start_date, t.planned_end_date, t.created_at, t.updated_at, t.created_from_conversation,
@@ -1093,7 +1100,7 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 		 LEFT JOIN gt_projects pr ON pr.uuid=t.project_uuid WHERE t.uuid = ?`,
 		taskUUID).Scan(
 		&uuid, &title, &description, &status, &execStatus, &sourceType, &cloudSourceKey, &agentID, &cliType, &workItemType, &workItemID, &workspaceID,
-		&workDir, &taskDir, &currentStepUUID, &currentStepCompleted, &selectedPipelineUUID, &pipelineSnapshotUUID, &executionMode, &executionTool, &sessionJSON, &executionIndex, &executionModel, &pipelineName,
+		&workDir, &taskDir, &currentStepUUID, &currentStepCompleted, &selectedPipelineUUID, &pipelineSnapshotUUID, &executionMode, &executionTool, &sessionJSON, &executionIndex, &executionModel, &vibeThinkingLevel, &vibeContextWindow, &pipelineName,
 		&pipelineAvatar, &selectedExpertGroupUUID, &expertGroupSnapshotUUID, &expertGroupName, &expertGroupAvatar,
 		&projectUUID, &projectName, &projectIcon, &priority, &plannedStartDate, &plannedEndDate, &createdAt, &updatedAt, &createdFromConversation, &awaitingMessage,
 	)
@@ -1145,6 +1152,8 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 		"execution_mode":               executionMode,
 		"execution_tool":               executionTool,
 		"execution_model":              executionModel,
+		"thinking_level":               vibeThinkingLevel,
+		"context_window":               vibeContextWindow,
 		"execution_tool_name":          toolName,
 		"execution_bound":              executionBound,
 		"execution_index":              executionIndex,
@@ -1170,13 +1179,15 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 	// CLI 直接执行的模型记录在隐式步骤上，详情页需要它来固定展示「直接执行：CLI · 模型」。
 	if executionMode == taskruntime.ExecutionModeCLI {
 		var cliStepModel, cliThinkingLevel string
+		var cliContextWindow int
 		if scanErr := h.taskDB().QueryRowContext(ctx,
-			`SELECT model_name, thinking_level FROM gt_task_steps WHERE task_uuid=? AND step_key=? LIMIT 1`,
-			taskUUID, taskruntime.CLIDirectStepKey).Scan(&cliStepModel, &cliThinkingLevel); scanErr != nil && scanErr != sql.ErrNoRows {
+			`SELECT model_name, thinking_level, context_window FROM gt_task_steps WHERE task_uuid=? AND step_key=? LIMIT 1`,
+			taskUUID, taskruntime.CLIDirectStepKey).Scan(&cliStepModel, &cliThinkingLevel, &cliContextWindow); scanErr != nil && scanErr != sql.ErrNoRows {
 			return nil, fmt.Errorf("读取 CLI 直接执行模型失败: %w", scanErr)
 		}
 		task["execution_model"] = cliStepModel
 		task["thinking_level"] = cliThinkingLevel
+		task["context_window"] = cliContextWindow
 	}
 	projectRows, err := h.taskDB().QueryContext(ctx, `SELECT l.project_uuid, p.name, p.icon, p.main_dir, l.relation_type, l.sort_order
 		FROM gt_task_project_links l JOIN gt_projects p ON p.uuid=l.project_uuid WHERE l.task_uuid=? ORDER BY l.sort_order, l.id`, taskUUID)
@@ -1204,7 +1215,7 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 
 	// Query steps
 	rows, err := h.taskDB().QueryContext(ctx,
-		`SELECT uuid, step_key, name, description, avatar, step_order, cli_type, model_name, thinking_level, status, execution_status, prompt_snapshot, step_dir, member_role
+		`SELECT uuid, step_key, name, description, avatar, step_order, cli_type, model_name, thinking_level, context_window, status, execution_status, prompt_snapshot, step_dir, member_role
 		 FROM gt_task_steps WHERE task_uuid = ? ORDER BY step_order`,
 		taskUUID)
 	if err != nil {
@@ -1215,8 +1226,9 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 	var steps []map[string]interface{}
 	for rows.Next() {
 		var sUUID, stepKey, name, description, avatar, cliType, modelName, thinkingLevel, stepStatus, stepExecStatus, prompt, stepDir, memberRole string
+		var contextWindow int
 		var sortOrder int
-		if err := rows.Scan(&sUUID, &stepKey, &name, &description, &avatar, &sortOrder, &cliType, &modelName, &thinkingLevel, &stepStatus, &stepExecStatus, &prompt, &stepDir, &memberRole); err != nil {
+		if err := rows.Scan(&sUUID, &stepKey, &name, &description, &avatar, &sortOrder, &cliType, &modelName, &thinkingLevel, &contextWindow, &stepStatus, &stepExecStatus, &prompt, &stepDir, &memberRole); err != nil {
 			return nil, fmt.Errorf("读取任务步骤失败: %w", err)
 		}
 		steps = append(steps, map[string]interface{}{
@@ -1230,6 +1242,7 @@ func (h *TasksHandler) loadTaskDetail(ctx context.Context, taskUUID string) (map
 			"model":            modelName,
 			"model_name":       modelName,
 			"thinking_level":   thinkingLevel,
+			"context_window":   contextWindow,
 			"status":           stepStatus,
 			"execution_status": stepExecStatus,
 			"prompt_snapshot":  prompt,
@@ -1360,6 +1373,7 @@ func (h *TasksHandler) createTask(c *gin.Context) {
 		ExecutionTool           string                      `json:"execution_tool"`
 		ModelName               string                      `json:"model_name"`
 		ThinkingLevel           executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow           executor.ContextWindowInput `json:"context_window"`
 		ExpertGroupUUID         string                      `json:"expert_group_uuid"`
 		StepConfigs             []stepExecutionConfig       `json:"step_configs"`
 		ProjectUUID             string                      `json:"project_uuid"`
@@ -1547,6 +1561,7 @@ func (h *TasksHandler) createTask(c *gin.Context) {
 		SelectedExpertGroupUUID: strings.TrimSpace(body.ExpertGroupUUID),
 		ExecutionMode:           executionMode, ExecutionTool: executionTool, ExecutionModel: executionModel,
 		ThinkingLevel:   body.ThinkingLevel.Value,
+		ContextWindow:   body.ContextWindow.Value,
 		SyncAgentOutput: &syncAgentOutput,
 	})
 	if err != nil {
@@ -1941,7 +1956,7 @@ func (h *TasksHandler) writeCoreError(c *gin.Context, err error, fallback int) {
 	i18n.LocalServerError(c, status, err)
 }
 
-// refreshPendingPipelineExecution copies CLI and model from the live pipeline
+// refreshPendingPipelineExecution copies missing execution settings from the live pipeline
 // onto an unstarted task snapshot. Configuring the pipeline after the task was
 // created must show up in the task detail and be usable when the task starts.
 // Steps that already have an execution config are left unchanged, and a task
@@ -1992,10 +2007,19 @@ func (h *TasksHandler) refreshPendingPipelineExecution(ctx context.Context, task
 			if _, err = h.taskDB().ExecContext(ctx, `UPDATE gt_task_steps
 				SET cli_type=CASE WHEN TRIM(COALESCE(cli_type,''))='' AND ?<>'' THEN ? ELSE cli_type END,
 				    model_name=CASE WHEN TRIM(COALESCE(model_name,''))='' AND ?<>'' THEN ? ELSE model_name END,
+				    thinking_level=CASE
+				      WHEN COALESCE(NULLIF(TRIM(cli_type),''),?)=? AND COALESCE(NULLIF(TRIM(model_name),''),?)=?
+				      THEN COALESCE(NULLIF(thinking_level,''),?) ELSE thinking_level END,
+				    context_window=CASE
+				      WHEN COALESCE(NULLIF(TRIM(cli_type),''),?)=? AND COALESCE(NULLIF(TRIM(model_name),''),?)=?
+				      THEN COALESCE(NULLIF(context_window,0),?) ELSE context_window END,
 				    updated_at=?
 				WHERE task_uuid=? AND (TRIM(COALESCE(cli_type,''))='' OR TRIM(COALESCE(model_name,''))='')
 				  AND (source_step_id=? OR cloud_step_id=? OR local_step_uuid=?)`,
-				cliType, cliType, modelName, modelName, now, taskUUID, id, id, id); err != nil {
+				cliType, cliType, modelName, modelName,
+				cliType, cliType, modelName, modelName, step.ThinkingLevel,
+				cliType, cliType, modelName, modelName, step.ContextWindow,
+				now, taskUUID, id, id, id); err != nil {
 				return err
 			}
 		}
@@ -2019,31 +2043,7 @@ func (h *TasksHandler) ensureTaskPipelineAssigned(ctx context.Context, taskUUID 
 			_, _ = h.taskDB().ExecContext(ctx, `UPDATE gt_tasks SET execution_mode='pipeline', execution_tool='' WHERE uuid=? AND execution_mode=''`, taskUUID)
 		}
 		if len(input.StepConfigs) > 0 {
-			for _, cfg := range input.StepConfigs {
-				cliType := strings.TrimSpace(cfg.CLIType)
-				model := strings.TrimSpace(cfg.Model)
-				if model == "" {
-					model = strings.TrimSpace(cfg.ModelName)
-				}
-				if cliType == "" && model == "" {
-					continue
-				}
-				ids := []string{cfg.SourceStepID}
-				if cfg.StepUUID != "" {
-					ids = append(ids, cfg.StepUUID)
-				}
-				if cfg.CloudStepID != "" {
-					ids = append(ids, cfg.CloudStepID)
-				}
-				for _, id := range ids {
-					if id == "" {
-						continue
-					}
-					h.taskDB().ExecContext(ctx,
-						`UPDATE gt_task_steps SET cli_type=?, model_name=?, updated_at=? WHERE task_uuid=? AND (source_step_id=? OR cloud_step_id=?)`,
-						cliType, model, time.Now().UnixMilli(), taskUUID, id, id)
-				}
-			}
+			return h.updateAssignedStepOptions(ctx, taskUUID, input.StepConfigs)
 		}
 		return nil
 	}
@@ -2071,11 +2071,114 @@ func (h *TasksHandler) ensureTaskPipelineAssigned(ctx context.Context, taskUUID 
 	)
 }
 
+// An already frozen pipeline may receive explicit step configuration from the
+// assignment flow. Resolve omitted parameters against the exact previous model.
+func (h *TasksHandler) updateAssignedStepOptions(ctx context.Context, taskUUID string, configs []stepExecutionConfig) error {
+	db := h.taskDB()
+	var workDir string
+	if err := db.QueryRowContext(ctx, `SELECT work_dir FROM gt_tasks WHERE uuid=?`, taskUUID).Scan(&workDir); err != nil {
+		return err
+	}
+	type options struct {
+		cli, model, level string
+		window            int
+	}
+	type update struct {
+		previous, next options
+	}
+	updates := make(map[string]update)
+	for _, config := range configs {
+		cli, model := strings.TrimSpace(config.CLIType), strings.TrimSpace(config.Model)
+		if model == "" {
+			model = strings.TrimSpace(config.ModelName)
+		}
+		if cli == "" && model == "" && !config.ThinkingLevel.Present && !config.ContextWindow.Present {
+			continue
+		}
+		for _, id := range dedupStepConfigIDs(config) {
+			var stepUUID string
+			var saved options
+			err := db.QueryRowContext(ctx, `SELECT uuid, cli_type, model_name, thinking_level, context_window FROM gt_task_steps
+				WHERE task_uuid=? AND (source_step_id=? OR cloud_step_id=? OR local_step_uuid=? OR uuid=?)`,
+				taskUUID, id, id, id, id).Scan(&stepUUID, &saved.cli, &saved.model, &saved.level, &saved.window)
+			if err == sql.ErrNoRows {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			change, ok := updates[stepUUID]
+			if !ok {
+				change = update{previous: saved, next: saved}
+			}
+			next := change.next
+			if cli != "" {
+				next.cli = cli
+			}
+			if model != "" {
+				next.model = model
+			}
+			next.level = executor.ResolveThinkingLevel(config.ThinkingLevel, next.cli, next.model, change.next.cli, change.next.model, change.next.level)
+			next.window = executor.ResolveContextWindow(config.ContextWindow, next.cli, next.model, change.next.cli, change.next.model, change.next.window)
+			change.next = next
+			updates[stepUUID] = change
+		}
+	}
+	// Model validation can call a CLI process. Complete it before taking a write lock.
+	for id, change := range updates {
+		next := change.next
+		if next == change.previous {
+			delete(updates, id)
+			continue
+		}
+		if err := executor.ValidateModelExecutionOptions(ctx, next.cli, next.model, workDir, next.level, next.window); err != nil {
+			return err
+		}
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UnixMilli()
+	for id, change := range updates {
+		next, previous := change.next, change.previous
+		result, err := tx.ExecContext(ctx, `UPDATE gt_task_steps SET cli_type=?, model_name=?, thinking_level=?, context_window=?, updated_at=?
+			WHERE task_uuid=? AND uuid=? AND cli_type=? AND model_name=? AND thinking_level=? AND context_window=?`,
+			next.cli, next.model, next.level, next.window, now, taskUUID, id, previous.cli, previous.model, previous.level, previous.window)
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return taskruntime.ErrStepExecutionConfigChanged
+		}
+	}
+	return tx.Commit()
+}
+
+func dedupStepConfigIDs(config stepExecutionConfig) []string {
+	var ids []string
+	for _, id := range []string{config.SourceStepID, config.StepUUID, config.CloudStepID} {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 type executionModeInput struct {
 	Mode                 string                      `json:"mode"`
 	Tool                 string                      `json:"tool"`
 	ModelName            string                      `json:"model_name"`
 	ThinkingLevel        executor.ThinkingLevelInput `json:"thinking_level"`
+	ContextWindow        executor.ContextWindowInput `json:"context_window"`
 	PipelineUUID         string                      `json:"pipeline_uuid"`
 	ExpertGroupUUID      string                      `json:"expert_group_uuid"`
 	StepConfigs          []stepExecutionConfig       `json:"step_configs"`
@@ -2212,6 +2315,7 @@ func (h *TasksHandler) startTaskExecution(ctx context.Context, taskUUID, request
 func (h *TasksHandler) askStepQuestion(c *gin.Context) {
 	var body struct {
 		ThinkingLevel   executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow   executor.ContextWindowInput `json:"context_window"`
 		Question        string                      `json:"question"`
 		DisplayQuestion string                      `json:"display_question"`
 		RequestID       string                      `json:"request_id"`
@@ -2260,6 +2364,7 @@ func (h *TasksHandler) askStepQuestion(c *gin.Context) {
 		CLIType:           body.CLIType,
 		Model:             modelName,
 		ThinkingLevel:     body.ThinkingLevel,
+		ContextWindow:     body.ContextWindow,
 	})
 	if err != nil {
 		h.writeWorkflowError(c, err, http.StatusConflict)
@@ -2322,7 +2427,7 @@ func (h *TasksHandler) listTaskProgress(c *gin.Context) {
 		COALESCE(s.cloud_sync_status, ''), COALESCE(s.cloud_sync_error, ''), COALESCE(s.cloud_sync_at, 0),
 		COALESCE(s.cloud_synced_at, 0), COALESCE(s.updated_at, 0),
 		COALESCE(p.cloud_sync_status, ''), COALESCE(p.cloud_sync_error, ''), COALESCE(p.cloud_synced_at, 0),
-		COALESCE(p.activity_kind, ''), COALESCE(s.thinking_level,''), COALESCE(s.thinking_level_sent,''), COALESCE(s.thinking_resolution,'inherit')
+		COALESCE(p.activity_kind, ''), COALESCE(s.thinking_level,''), COALESCE(s.thinking_level_sent,''), COALESCE(s.thinking_resolution,'inherit'), COALESCE(s.context_window,0), COALESCE(s.context_window_sent,0), COALESCE(s.context_window_resolution,'inherit')
 		FROM gt_task_progress p LEFT JOIN gt_cli_sessions s ON s.uuid = p.session_uuid
 		WHERE p.task_uuid = ? ORDER BY p.created_at, p.rowid`, c.Param("uuid"))
 	if err != nil {
@@ -2340,13 +2445,14 @@ func (h *TasksHandler) listTaskProgress(c *gin.Context) {
 		var inputTokens, outputTokens, totalTokens, durationMs int64
 		var syncStatus, syncError string
 		var syncAt, syncWatermark, sessionUpdatedAt int64
-		var progressSyncStatus, progressSyncError, activityKind, thinkingLevel, thinkingSent, thinkingResolution string
+		var progressSyncStatus, progressSyncError, activityKind, thinkingLevel, thinkingSent, thinkingResolution, contextWindowResolution string
+		var contextWindow, contextWindowSent int
 		var progressSyncedAt int64
 		if err := rows.Scan(&id, &taskID, &stepID, &sessionID, &recordType, &prompt, &cliType, &model, &status, &result,
 			&executionMode, &externalSessionID, &dispatchStatus, &dispatchMessage, &createdAt, &startedAt, &finishedAt, &latestEventType, &latestEventContent, &latestEventAt,
 			&inputTokens, &outputTokens, &totalTokens, &durationMs,
 			&syncStatus, &syncError, &syncAt, &syncWatermark, &sessionUpdatedAt,
-			&progressSyncStatus, &progressSyncError, &progressSyncedAt, &activityKind, &thinkingLevel, &thinkingSent, &thinkingResolution); err != nil {
+			&progressSyncStatus, &progressSyncError, &progressSyncedAt, &activityKind, &thinkingLevel, &thinkingSent, &thinkingResolution, &contextWindow, &contextWindowSent, &contextWindowResolution); err != nil {
 			i18n.LocalServerError(c, http.StatusInternalServerError, err)
 			return
 		}
@@ -2380,6 +2486,7 @@ func (h *TasksHandler) listTaskProgress(c *gin.Context) {
 			"session_uuid": sessionID, "record_type": recordType, "user_prompt": prompt, "question": prompt,
 			"cli_type": cliType, "model": model, "model_name": model, "status": status,
 			"thinking_level": thinkingLevel, "thinking_level_sent": thinkingSent, "thinking_resolution": thinkingResolution,
+			"context_window": contextWindow, "context_window_sent": contextWindowSent, "context_window_resolution": contextWindowResolution,
 			"execution_mode": executionMode, "external_session_id": externalSessionID,
 			"dispatch_status": dispatchStatus, "dispatch_message": dispatchMessage,
 			"final_result": result, "result": result, "created_at": createdAt, "started_at": startedAt, "finished_at": finishedAt,
@@ -2567,6 +2674,7 @@ func (h *TasksHandler) runStep(c *gin.Context) {
 
 	var body struct {
 		ThinkingLevel   executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow   executor.ContextWindowInput `json:"context_window"`
 		Question        string                      `json:"question"`
 		DisplayQuestion string                      `json:"display_question"`
 		RequestID       string                      `json:"request_id"`
@@ -2622,6 +2730,7 @@ func (h *TasksHandler) runStep(c *gin.Context) {
 		CLIType:       body.CLIType,
 		Model:         modelName,
 		ThinkingLevel: body.ThinkingLevel,
+		ContextWindow: body.ContextWindow,
 		UserPrompt:    prompt,
 		DisplayPrompt: displayQuestion,
 		RecordType:    recordType,
@@ -3436,7 +3545,7 @@ func (h *TasksHandler) listTaskSessions(c *gin.Context) {
 		                  ORDER BY p.created_at ASC LIMIT 1), '') AS display_prompt,
 		        s.input_tokens, s.output_tokens, s.total_tokens,
 		        s.started_at, s.finished_at, s.duration_ms, s.created_at, s.updated_at,
-		        s.error_message, s.model_name, s.thinking_level, s.thinking_level_sent, s.thinking_resolution
+		        s.error_message, s.model_name, s.thinking_level, s.thinking_level_sent, s.thinking_resolution, s.context_window, s.context_window_sent, s.context_window_resolution
 		 FROM gt_cli_sessions s
 		 JOIN gt_task_steps ts ON ts.uuid = s.step_uuid
 		 WHERE s.task_uuid = ?
@@ -3450,33 +3559,36 @@ func (h *TasksHandler) listTaskSessions(c *gin.Context) {
 	defer rows.Close()
 
 	type SessionItem struct {
-		UUID               string `json:"uuid"`
-		TaskUUID           string `json:"task_uuid"`
-		StepUUID           string `json:"step_uuid"`
-		StepKey            string `json:"step_key"`
-		StepName           string `json:"step_name"`
-		ConversationUUID   string `json:"conversation_uuid"`
-		ParentSessionUUID  string `json:"parent_session_uuid"`
-		RunNo              int    `json:"run_no"`
-		Status             string `json:"status"`
-		CLIType            string `json:"cli_type"`
-		ExternalSessionID  string `json:"external_session_id"`
-		WorkDir            string `json:"work_dir"`
-		PromptSnapshot     string `json:"prompt_snapshot"`
-		DisplayPrompt      string `json:"display_prompt"`
-		InputTokens        int    `json:"input_tokens"`
-		OutputTokens       int    `json:"output_tokens"`
-		TotalTokens        int    `json:"total_tokens"`
-		StartedAt          int64  `json:"started_at"`
-		FinishedAt         int64  `json:"finished_at"`
-		DurationMs         int64  `json:"duration_ms"`
-		CreatedAt          int64  `json:"created_at"`
-		UpdatedAt          int64  `json:"updated_at"`
-		ModelName          string `json:"model_name"`
-		ThinkingLevel      string `json:"thinking_level"`
-		ThinkingLevelSent  string `json:"thinking_level_sent"`
-		ThinkingResolution string `json:"thinking_resolution"`
-		ErrorMessage       string `json:"error_message"`
+		UUID                    string `json:"uuid"`
+		TaskUUID                string `json:"task_uuid"`
+		StepUUID                string `json:"step_uuid"`
+		StepKey                 string `json:"step_key"`
+		StepName                string `json:"step_name"`
+		ConversationUUID        string `json:"conversation_uuid"`
+		ParentSessionUUID       string `json:"parent_session_uuid"`
+		RunNo                   int    `json:"run_no"`
+		Status                  string `json:"status"`
+		CLIType                 string `json:"cli_type"`
+		ExternalSessionID       string `json:"external_session_id"`
+		WorkDir                 string `json:"work_dir"`
+		PromptSnapshot          string `json:"prompt_snapshot"`
+		DisplayPrompt           string `json:"display_prompt"`
+		InputTokens             int    `json:"input_tokens"`
+		OutputTokens            int    `json:"output_tokens"`
+		TotalTokens             int    `json:"total_tokens"`
+		StartedAt               int64  `json:"started_at"`
+		FinishedAt              int64  `json:"finished_at"`
+		DurationMs              int64  `json:"duration_ms"`
+		CreatedAt               int64  `json:"created_at"`
+		UpdatedAt               int64  `json:"updated_at"`
+		ModelName               string `json:"model_name"`
+		ThinkingLevel           string `json:"thinking_level"`
+		ContextWindow           int    `json:"context_window"`
+		ThinkingLevelSent       string `json:"thinking_level_sent"`
+		ThinkingResolution      string `json:"thinking_resolution"`
+		ContextWindowSent       int    `json:"context_window_sent"`
+		ContextWindowResolution string `json:"context_window_resolution"`
+		ErrorMessage            string `json:"error_message"`
 	}
 
 	items := make([]SessionItem, 0)
@@ -3488,7 +3600,7 @@ func (h *TasksHandler) listTaskSessions(c *gin.Context) {
 			&item.CLIType, &item.ExternalSessionID, &item.WorkDir, &item.PromptSnapshot, &item.DisplayPrompt,
 			&item.InputTokens, &item.OutputTokens, &item.TotalTokens,
 			&item.StartedAt, &item.FinishedAt, &item.DurationMs, &item.CreatedAt, &item.UpdatedAt,
-			&item.ErrorMessage, &item.ModelName, &item.ThinkingLevel, &item.ThinkingLevelSent, &item.ThinkingResolution,
+			&item.ErrorMessage, &item.ModelName, &item.ThinkingLevel, &item.ThinkingLevelSent, &item.ThinkingResolution, &item.ContextWindow, &item.ContextWindowSent, &item.ContextWindowResolution,
 		); err != nil {
 			i18n.LocalServerError(c, http.StatusInternalServerError, err)
 			return
@@ -3593,6 +3705,7 @@ func (h *TasksHandler) continueSession(c *gin.Context) {
 	parentSessionUUID := c.Param("uuid")
 	var body struct {
 		ThinkingLevel  executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow  executor.ContextWindowInput `json:"context_window"`
 		Content        string                      `json:"content"`
 		DisplayContent string                      `json:"display_content"`
 		RequestID      string                      `json:"request_id"`
@@ -3628,6 +3741,7 @@ func (h *TasksHandler) continueSession(c *gin.Context) {
 			CLIType:           body.CLIType,
 			Model:             modelName,
 			ThinkingLevel:     body.ThinkingLevel,
+			ContextWindow:     body.ContextWindow,
 		},
 	)
 	if err != nil {

@@ -5,13 +5,14 @@ const { prepareCodeBuddy } = require('./codebuddy.cjs')
 const { withMcpChannel } = require('./common.cjs')
 const { prepareCodexCLI } = require('./codex-cli.cjs')
 const { preparePi } = require('./pi.cjs')
-const { prepareQoder } = require('./qoder.cjs')
+const { prepareQoder, prepareQoderCN } = require('./qoder.cjs')
 
 const preparers = Object.freeze({
   codex_cli: prepareCodexCLI,
   claude: prepareClaude,
   codebuddy: prepareCodeBuddy,
   qoder: prepareQoder,
+  'qoder-cn': prepareQoderCN,
   pi: preparePi,
 })
 

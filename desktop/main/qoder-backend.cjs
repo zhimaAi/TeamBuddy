@@ -7,6 +7,10 @@ const { promisify } = require('node:util')
 const { execFile } = require('node:child_process')
 const runFile = promisify(execFile)
 
+function developmentHookBackendPath(stateRoot, executable, codex = false) {
+  return path.join(stateRoot, codex ? 'codex-backend' : 'qoder-backend', executable)
+}
+
 /**
  * 开发态 go run 的临时程序不能写入持久 Hook。编译独立回调程序到宿主
  * 用户数据目录，发布态则继续使用打包 sidecar；不改变正在运行的服务。
@@ -18,9 +22,9 @@ async function resolveQoderBackend(options, run = runFile) {
   const executable = platform === 'win32' ? 'client.exe' : 'client'
   if (isPackaged) return path.join(resourcesPath, 'backend', executable)
   if (!path.isAbsolute(repoRoot) || !path.isAbsolute(stateRoot)) throw new Error('backend_unavailable')
-  const dir = path.join(stateRoot, options.codex ? 'codex-backend' : 'qoder-backend')
+  const target = developmentHookBackendPath(stateRoot, executable, options.codex)
+  const dir = path.dirname(target)
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })
-  const target = path.join(dir, executable)
   const cacheFile = path.join(dir, 'build-cache.json')
   const temporary = path.join(dir, `${randomUUID()}-${executable}`)
   const cacheTemp = `${cacheFile}.${randomUUID()}.tmp`
@@ -77,4 +81,4 @@ async function resolveQoderBackend(options, run = runFile) {
   }
 }
 
-module.exports = { resolveQoderBackend }
+module.exports = { developmentHookBackendPath, resolveQoderBackend }

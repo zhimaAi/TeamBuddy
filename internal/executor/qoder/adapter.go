@@ -4,6 +4,8 @@
 package qoder
 
 import (
+	"strconv"
+
 	"goteams-client/internal/executor"
 )
 
@@ -13,10 +15,11 @@ const fullPermissionArg = "--yolo"
 // NewAdapter 创建 Qoder CLI 适配器。
 func NewAdapter() executor.Adapter {
 	return executor.NewStreamAdapter(executor.AdapterSpec{
-		DisplayName:      displayName,
-		SupportsThinking: true,
-		BuildInvocation:  buildInvocation,
-		NewDecoder:       executor.NewStreamJSONDecoder,
+		DisplayName:           displayName,
+		SupportsThinking:      true,
+		SupportsContextWindow: true,
+		BuildInvocation:       buildInvocation,
+		NewDecoder:            executor.NewStreamJSONDecoder,
 	})
 }
 
@@ -36,6 +39,9 @@ func buildInvocation(opts executor.RunOptions, resumeSession string) executor.In
 	}
 	if opts.ThinkingLevel != "" {
 		args = append(args, "--reasoning-effort", opts.ThinkingLevel)
+	}
+	if opts.ContextWindow > 0 {
+		args = append(args, "--context-window", strconv.Itoa(opts.ContextWindow))
 	}
 	args = append(args, opts.ExtraArgs...)
 	return executor.Invocation{Args: args, StdinText: opts.Prompt}

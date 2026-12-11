@@ -335,8 +335,9 @@ type Invocation struct {
 // AdapterSpec 声明一个 CLI 适配器：如何构造命令行、如何解码输出。
 // 新增 CLI 只需要提供这两项，进程管理与错误归并复用 StreamAdapter。
 type AdapterSpec struct {
-	DisplayName      string
-	SupportsThinking bool
+	DisplayName           string
+	SupportsThinking      bool
+	SupportsContextWindow bool
 	// BuildInvocation 根据执行选项构造命令行；resumeSession 非空表示续聊既有会话。
 	BuildInvocation func(opts RunOptions, resumeSession string) Invocation
 	// PrepareInvocation 可执行有界的会话级配置或创建临时配置；cleanup 随进程树回收。
@@ -385,14 +386,26 @@ func (a *StreamAdapter) run(ctx context.Context, opts RunOptions, resumeSession 
 		if !a.spec.SupportsThinking || !thinkingToken.MatchString(opts.ThinkingLevel) {
 			return nil, ErrThinkingInvalid
 		}
+	}
+	if opts.ContextWindow != 0 && (!a.spec.SupportsContextWindow || opts.ContextWindow < 0 || opts.ContextWindow > MaxModelContextWindow) {
+		return nil, ErrContextWindowInvalid
+	}
+	if opts.ThinkingLevel != "" || opts.ContextWindow != 0 {
+		invalid := ErrThinkingInvalid
+		if opts.ThinkingLevel == "" {
+			invalid = ErrContextWindowInvalid
+		}
 		for _, arg := range opts.ExtraArgs {
 			flag, _, _ := strings.Cut(arg, "=")
+			if flag == "--context-window" && opts.ContextWindow != 0 {
+				return nil, ErrContextWindowInvalid
+			}
 			switch flag {
 			case "--thinking", "--thinking-budget", "--variant", "--effort", "--reasoning-effort", "--model", "--auth-type", "--provider", "--session", "--resume", "--conversation", "-S", "-m":
-				return nil, ErrThinkingInvalid
+				return nil, invalid
 			}
 			if strings.Contains(arg, "model_reasoning_effort") || (strings.HasPrefix(arg, "-m") && !strings.HasPrefix(arg, "--")) {
-				return nil, ErrThinkingInvalid
+				return nil, invalid
 			}
 		}
 	}

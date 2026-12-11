@@ -17,7 +17,7 @@ type taskClient interface {
 func (h *handler) bindState(ctx context.Context, file, sessionID string, state *qoderState) error {
 	// Revalidate the original generation; never refresh it from a newer task.
 	err := h.client.BindSession(ctx, state.TaskUUID, "", taskskillclient.SessionBinding{
-		ExecutionIndex: state.ExecutionIndex, Type: "qoder_ide", ThreadID: sessionID,
+		ExecutionIndex: state.ExecutionIndex, Type: state.Tool, ThreadID: sessionID, ReportingOwner: "hooks",
 	})
 	if err != nil && terminalQoderError(err) {
 		state.Disabled = true
@@ -36,7 +36,7 @@ func (h *handler) flushPending(ctx context.Context, file, sessionID string, stat
 			break
 		}
 		err := h.client.ReportActivity(ctx, state.TaskUUID, "", taskskillclient.Activity{
-			ExecutionIndex: state.ExecutionIndex, EventID: item.ID, Type: item.Type, Content: item.Content, Tool: "qoder_ide", ThreadID: sessionID,
+			ExecutionIndex: state.ExecutionIndex, EventID: item.ID, Type: item.Type, Content: item.Content, Tool: state.Tool, ThreadID: sessionID, Source: "hooks",
 		})
 		if err != nil {
 			if terminalQoderError(err) {
@@ -61,7 +61,7 @@ func (h *handler) verifyTask(ctx context.Context, binding qoderBinding, cwd stri
 	if err != nil {
 		return err
 	}
-	if task.Mode != "vibe_coding" || task.Tool != "qoder_ide" || task.Index != binding.ExecutionIndex {
+	if task.Mode != "vibe_coding" || !isSupportedQoderHookTool(binding.Tool) || task.Tool != binding.Tool || task.Index != binding.ExecutionIndex {
 		return errors.New("Qoder task binding is stale or uses another execution tool")
 	}
 	for _, dir := range task.Dirs {

@@ -1213,6 +1213,7 @@ func (s *RemoteCommandService) dispatchToCLI(ctx context.Context, channelType, m
 		ExecutionTool:  cliType,
 		ExecutionModel: cliModel,
 		ThinkingLevel:  executor.ResolveThinkingLevel(executor.ThinkingLevelInput{}, cliType, cliModel, cliConfig.CLICType, cliConfig.CLIModel, cliConfig.ThinkingLevel),
+		ContextWindow:  executor.ResolveContextWindow(executor.ContextWindowInput{}, cliType, cliModel, cliConfig.CLICType, cliConfig.CLIModel, cliConfig.ContextWindow),
 	})
 	if err != nil {
 		return "", "", fmt.Errorf("创建兜底任务失败: %w", err)
@@ -2041,6 +2042,7 @@ type remoteCLIConfigResult struct {
 	CLICType      string
 	CLIModel      string
 	ThinkingLevel string
+	ContextWindow int
 	Workspace     string
 	Enabled       bool
 }
@@ -2048,8 +2050,8 @@ type remoteCLIConfigResult struct {
 func (s *RemoteCommandService) readChannelCLIConfig(ctx context.Context, channelType string) remoteCLIConfigResult {
 	var cfg remoteCLIConfigResult
 	err := s.db.QueryRowContext(ctx, `
-		SELECT cli_type, cli_model, thinking_level, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`, channelType).Scan(
-		&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.Workspace, &cfg.Enabled)
+		SELECT cli_type, cli_model, thinking_level, context_window, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`, channelType).Scan(
+		&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.ContextWindow, &cfg.Workspace, &cfg.Enabled)
 	if err != nil {
 		cfg.Enabled = true
 	}

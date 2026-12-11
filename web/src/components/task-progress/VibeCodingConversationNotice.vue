@@ -69,7 +69,7 @@ const noticeKey = computed<MessageKey>(() => {
   if (props.toolId === 'codex') return 'workflows.task.detail.codexNotice'
   if (props.toolId === 'generic') return 'workflows.task.detail.genericNotice'
   if (props.toolId === 'antigravity_app') return 'workflows.task.detail.antigravityAppNotice'
-  if (props.toolId === 'qoder_ide') return 'workflows.task.detail.qoderIDENotice'
+  if (props.toolId === 'qoder_app' || props.toolId === 'qoder_cn_app') return 'workflows.task.detail.qoderAppNotice'
   return 'workflows.task.detail.vibeCodingNoticeDescription'
 })
 

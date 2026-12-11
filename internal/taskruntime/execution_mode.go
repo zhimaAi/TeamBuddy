@@ -1,11 +1,14 @@
 package taskruntime
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"goteams-client/internal/executor"
 )
 
 const (
@@ -17,8 +20,10 @@ const (
 	ExecutionToolCodexCLI       = "codex_cli"
 	ExecutionToolClaude         = "claude"
 	ExecutionToolCodeBuddy      = "codebuddy"
-	ExecutionToolQoder          = "qoder"
-	ExecutionToolQoderIDE       = "qoder_ide"
+	ExecutionToolQoder         = "qoder"
+	ExecutionToolQoderCN       = "qoder-cn"
+	ExecutionToolQoderApp      = "qoder_app"
+	ExecutionToolQoderCNApp    = "qoder_cn_app"
 	ExecutionToolPi             = "pi"
 	ExecutionToolAntigravity    = "antigravity"
 	ExecutionToolAntigravityApp = "antigravity_app"
@@ -53,9 +58,11 @@ var vibeToolDefinitions = [...]VibeToolDefinition{
 	{ID: ExecutionToolQoder, Launch: "terminal", BindingKind: "native", SupportsResume: true, SkillDirectory: ".qoder/skills", InstallIMBot: true},
 	{ID: ExecutionToolCodeBuddy, Launch: "terminal", BindingKind: "native", SupportsResume: true, SkillDirectory: ".codebuddy/skills", InstallIMBot: true},
 	{ID: ExecutionToolClaude, Launch: "terminal", BindingKind: "native", SupportsResume: true, SkillDirectory: ".claude/skills", InstallIMBot: true},
-	{ID: ExecutionToolQoderIDE, Launch: "app", BindingKind: "native", SupportsResume: true, SkillDirectory: ".qoder/skills", InstallIMBot: true},
+	{ID: ExecutionToolQoderApp, Launch: "app", BindingKind: "native", SupportsResume: true, SkillDirectory: ".qoder/skills", InstallIMBot: true},
 	{ID: ExecutionToolGeneric, Launch: "clipboard", BindingKind: "generic", RequiresReportID: true, SupportsRebind: true, SkillDirectory: ".teambuddy/skills"},
 	{ID: ExecutionToolAntigravityApp, Launch: "app", BindingKind: "native", SkillDirectory: ".teambuddy/skills"},
+	{ID: ExecutionToolQoderCN, Launch: "terminal", BindingKind: "native", SupportsResume: true, SkillDirectory: ".qoder-cn/skills", InstallIMBot: true},
+	{ID: ExecutionToolQoderCNApp, Launch: "app", BindingKind: "native", SupportsResume: true, SkillDirectory: ".qoder-cn/skills", InstallIMBot: true},
 }
 
 func VibeTool(tool string) (VibeToolDefinition, bool) {
@@ -110,7 +117,7 @@ func ValidateVibeModel(tool, model string) error {
 		return nil
 	}
 	switch tool {
-	case ExecutionToolCodexCLI, ExecutionToolPi, ExecutionToolAntigravity, ExecutionToolQoder, ExecutionToolCodeBuddy:
+	case ExecutionToolCodexCLI, ExecutionToolPi, ExecutionToolAntigravity, ExecutionToolQoder, ExecutionToolQoderCN, ExecutionToolCodeBuddy:
 		if vibeModelPattern.MatchString(model) && !(tool == ExecutionToolPi && strings.HasSuffix(model, "/")) {
 			return nil
 		}
@@ -179,6 +186,20 @@ func ValidateCLITarget(cliType, modelName string) error {
 	}
 	if strings.TrimSpace(modelName) == "" {
 		return fmt.Errorf("模型不能为空")
+	}
+	return nil
+}
+
+// validateExecutionModelOptions keeps external editor settings in their native UI.
+func validateExecutionModelOptions(ctx context.Context, mode, tool, model, workDir, level string, window int) error {
+	if mode == ExecutionModeCLI || (mode == ExecutionModeVibeCoding && (tool == ExecutionToolQoder || tool == ExecutionToolQoderCN)) {
+		return executor.ValidateModelExecutionOptions(ctx, tool, model, workDir, level, window)
+	}
+	if level != "" {
+		return executor.ErrThinkingInvalid
+	}
+	if window != 0 {
+		return executor.ErrContextWindowInvalid
 	}
 	return nil
 }

@@ -3,8 +3,10 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { execFile } = require('node:child_process')
+const { isDeepStrictEqual } = require('node:util')
 const { antigravityHookCommand } = require('./codex-app.cjs')
 const { prepareCommandHooks } = require('./managed-command-hooks.cjs')
+const { developmentHookBackendPath } = require('./qoder-backend.cjs')
 const { readRegular } = require('./qoder-hook-store.cjs')
 
 
@@ -19,11 +21,8 @@ async function readAgyConfig(file) {
   return value
 }
 
-async function ensureAntigravityHooks({ home, workDir, stateRoot, backend, consent, app = false }) {
-  const name = app ? 'teambuddy-antigravity-app' : 'teambuddy-antigravity-cli'
-  const events = app ? ['PreInvocation', 'Stop'] : ['SessionStart', 'PreInvocation', 'Stop']
-  const dir = path.join(home, '.gemini', 'config')
-  for (const parent of [path.join(home, '.gemini'), dir]) {
+async function checkAgyHookPaths(dir, workDir, name) {
+  for (const parent of [path.dirname(dir), dir]) {
     const info = await fs.lstat(parent).catch(error => {
       if (error.code === 'ENOENT') return null
       throw error
@@ -32,17 +31,33 @@ async function ensureAntigravityHooks({ home, workDir, stateRoot, backend, conse
   }
   const workspace = await readAgyConfig(path.join(workDir, '.agents', 'hooks.json'))
   if (Object.hasOwn(workspace, name)) throw new Error('configuration_conflict')
-  const command = antigravityHookCommand(backend, process.platform, app)
-  const group = Object.fromEntries(events.map(event => [event, [{ type: 'command', command, timeout: 8 }]]))
+}
+
+async function ensureAntigravityHooks({ home, workDir, stateRoot, backend, consent, app = false }) {
+  const name = app ? 'teambuddy-antigravity-app' : 'teambuddy-antigravity-cli'
+  const events = app ? ['PreInvocation', 'Stop'] : ['SessionStart', 'PreInvocation', 'Stop']
+  const dir = path.join(home, '.gemini', 'config')
+  await checkAgyHookPaths(dir, workDir, name)
   const current = (await readAgyConfig(path.join(dir, 'hooks.json')))[name]
   if (current?.enabled === false) throw new Error('hooks_disabled')
+  const groupForBackend = executable => {
+    const command = antigravityHookCommand(executable, process.platform, app)
+    const handlers = Object.fromEntries(events.map(event => [event, [{ type: 'command', command, timeout: 8 }]]))
+    return current?.enabled === true ? { ...handlers, enabled: true } : handlers
+  }
+  const group = groupForBackend(backend)
   if (current !== undefined) {
-    if (Object.keys(current ?? {}).some(k => k !== 'enabled' && !events.includes(k)) ||
-        !events.every(event => JSON.stringify(current?.[event]) === JSON.stringify(group[event]))) throw new Error('configuration_conflict')
-    return true
+    if (isDeepStrictEqual(current, group)) return true
+    // 开发版与安装版共用 Hook 配置，仅迁移开发版写入的原样配置。
+    const developmentBackend = developmentHookBackendPath(stateRoot, path.basename(backend), true)
+    if (!isDeepStrictEqual(current, groupForBackend(developmentBackend))) throw new Error('configuration_conflict')
   }
   if (!await consent()) return false
-  await prepareCommandHooks({ workDir: dir, stateRoot, namespace: 'antigravity-hooks', directory: '.', filename: 'hooks.json', group, namedGroup: name, commandName: 'antigravity-hook' })
+  await checkAgyHookPaths(dir, workDir, name)
+  await prepareCommandHooks({
+    workDir: dir, stateRoot, namespace: 'antigravity-hooks', directory: '.', filename: 'hooks.json',
+    group, namedGroup: name, previousNamedGroup: current, commandName: 'antigravity-hook',
+  })
   return true
 }
 

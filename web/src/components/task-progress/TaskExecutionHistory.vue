@@ -129,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatContextWindow } from '@/utils/cliModelOptions'
 import { ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
@@ -296,9 +297,12 @@ function executionTitle(item: TaskExecutionHistorySummary) {
       name: item.target_name || t('agents.expertTeam'),
     })
   }
+  const model = [item.model_name,
+    item.thinking_level && t('components.cliThinking.requested', { level: item.thinking_level }),
+    item.context_window && t('components.cliModelParams.requestedWindow', { value: formatContextWindow(item.context_window) }),
+  ].filter(Boolean).join(' · ')
   if (item.execution_mode === 'cli') {
     const cli = cliDisplayName(item.execution_tool || item.target_name)
-    const model = [item.model_name, item.thinking_level ? t('components.cliThinking.requested', { level: item.thinking_level }) : ''].filter(Boolean).join(' · ')
     return model
       ? t('workflows.task.executionHistory.cliTitle', { cli, model })
       : t('workflows.task.executionHistory.directTitle', { tool: cli })
@@ -308,7 +312,7 @@ function executionTitle(item: TaskExecutionHistorySummary) {
     || (isVibeCodingTool(toolKey) ? t(vibeToolLabelKey(toolKey)) : toolKey)
     || t('workflows.task.create.vibeCodingMode')
   return t('workflows.task.executionHistory.directTitle', {
-    tool: [tool.toLowerCase() === 'codex' ? 'Codex' : tool, item.model_name].filter(Boolean).join(' · '),
+    tool: [tool.toLowerCase() === 'codex' ? 'Codex' : tool, model].filter(Boolean).join(' · '),
   })
 }
 

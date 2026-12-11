@@ -9,19 +9,29 @@ const { t } = require('../desktop-i18n.cjs')
 const { isTrustedURL } = require('../security.cjs')
 const { normalizeDirectoryPath } = require('./path-validation.cjs')
 const { openVibeCli } = require('../vibe-cli.cjs')
+const { prepareQoderHooks } = require('../qoder-hooks.cjs')
 const { ensureAntigravityHooks, prepareAntigravityLaunch, confirmAntigravityVersion } = require('../antigravity-hooks.cjs')
 
 function registerVibeCliIPC(allowedOrigins, options = {}) {
   const controller = new AbortController()
   let agyBusy = false
+  let qoderBusy = false
   ipcMain.handle(channels.OPEN_VIBE_CLI, async (event, payload = {}) => {
     if (!event.senderFrame || !isTrustedURL(event.senderFrame.url, allowedOrigins)) {
       throw new Error('Untrusted Vibe CLI request')
     }
     const native = payload.tool === 'antigravity' && payload.nativeHook
+    const isQoderCli = payload.tool === 'qoder' || payload.tool === 'qoder-cn'
     if (native && agyBusy) throw new Error(t('error.antigravity.busy'))
+    if (isQoderCli && qoderBusy) throw new Error(t('error.qoderCli.busy'))
     if (native) agyBusy = true
+    if (isQoderCli) qoderBusy = true
     try {
+      if (payload.tool !== 'qoder' && payload.tool !== 'qoder-cn' &&
+        ((payload.thinkingLevel !== undefined && payload.thinkingLevel !== '') ||
+         (payload.contextWindow !== undefined && payload.contextWindow !== 0))) {
+        throw new Error('Vibe CLI model parameters are invalid')
+      }
       const requestedPath = normalizeDirectoryPath(payload.directoryPath)
       const realPath = await fs.realpath(requestedPath)
       const info = await fs.stat(realPath)
@@ -62,21 +72,37 @@ function registerVibeCliIPC(allowedOrigins, options = {}) {
       const resolvedExec = await fs.realpath(payload.execPath)
       const execInfo = await fs.stat(resolvedExec)
       if (!execInfo.isFile()) throw new Error('not a file')
+      if (isQoderCli) {
+        const { signal } = controller
+        const qoderBackend = typeof options.qoderBackendPath === 'function' ? await options.qoderBackendPath(signal) : ''
+        signal.throwIfAborted()
+        if (!qoderBackend) throw new Error('backend_unavailable')
+        await prepareQoderHooks(realPath, qoderBackend, process.platform, app.getPath('userData'))
+        signal.throwIfAborted()
+      }
       const backendPath = typeof options.backendPath === 'function' ? options.backendPath() : ''
       await openVibeCli(realPath, payload.tool, payload.execPath, payload.prompt, payload.threadId, process.platform, undefined, {
         backendPath,
         workDir: realPath,
         homeDir: os.homedir(),
         codexHome: process.env.CODEX_HOME,
-      }, payload.modelName)
+      }, payload.modelName, '', '', { thinkingLevel: payload.thinkingLevel, contextWindow: payload.contextWindow })
       return { opened: true }
     } catch (error) {
+      if (isQoderCli) {
+        if (['backend_unavailable', 'configuration_conflict', 'configuration_modified', 'configuration_locked'].includes(error.message)) {
+          const key = error.message === 'backend_unavailable' ? 'qoderCli.backend_unavailable' : `qoderApp.${error.message}`
+          throw new Error(t(`error.${key}`))
+        }
+        throw new Error(t('error.qoderCli.openFailed'))
+      }
       if (!native) throw new Error(t('error.vibeCli.openFailed'))
       const key = ({ version_unsupported: 'version', hooks_disabled: 'disabled', configuration_conflict: 'config',
         configuration_modified: 'config', configuration_locked: 'busy', binding_unavailable: 'binding' })[error.message] || 'openFailed'
       throw new Error(t(`error.antigravity.${key}`))
     } finally {
       if (native) agyBusy = false
+      if (isQoderCli) qoderBusy = false
     }
   })
   return () => {

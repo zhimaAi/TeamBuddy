@@ -273,7 +273,10 @@ func handleScope(ctx context.Context, client *taskskillclient.Client, root strin
 	if chatDir == "" {
 		chatDir = s.CWD
 	}
-	if s.SessionID != e.SessionID || (s.Scope == "user") != user || !sameDirectory(chatDir, e.CWD) {
+	canSwitchWorktree := user && s.tool() == "codex"
+	matchesBinding := s.SessionID == e.SessionID && (s.Scope == "user") == user &&
+		(sameDirectory(chatDir, e.CWD) || canSwitchWorktree && relatedWorkspace(ctx, s.CWD, e.CWD))
+	if !matchesBinding {
 		return errors.New("Codex workspace or session differs from its binding")
 	}
 	if s.Stale {

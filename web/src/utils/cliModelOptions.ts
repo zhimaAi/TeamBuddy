@@ -1,3 +1,21 @@
+import type { CLIModelReadReason } from '@/api/cli-models'
+
+export function isQoderCLI(cliType: string): boolean {
+  return cliType === 'qoder' || cliType === 'qoder-cn'
+}
+
+export function formatContextWindow(tokens: number): string {
+  if (tokens >= 1_000_000 && tokens % 1_000_000 === 0) return `${tokens / 1_000_000}M`
+  if (tokens >= 1000 && tokens % 1000 === 0) return `${tokens / 1000}K`
+  return String(tokens)
+}
+
+export function cliModelReadIssueKey(cliType: string, reason: CLIModelReadReason) {
+  if (isQoderCLI(cliType)) return `components.cliSelect.qoderReadIssue.${reason}` as const
+  if (cliType === 'antigravity') return `components.cliSelect.readIssue.${reason}` as const
+  return `components.cliSelect.genericReadIssue.${reason}` as const
+}
+
 // 与 Go 的 executor.DefaultCLIModel 一致；只用于非 Vibe 的执行配置。
 export const DEFAULT_CLI_MODEL = '@teambuddy/default'
 

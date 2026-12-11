@@ -35,6 +35,7 @@ type Member struct {
 	CLIType         string `json:"cli_type"`
 	ModelName       string `json:"model_name"`
 	ThinkingLevel   string `json:"thinking_level"`
+	ContextWindow   int    `json:"context_window"`
 	CreatedAt       int64  `json:"created_at"`
 	UpdatedAt       int64  `json:"updated_at"`
 }
@@ -68,6 +69,7 @@ type MemberInput struct {
 	CLIType       string                      `json:"cli_type"`
 	ModelName     string                      `json:"model_name"`
 	ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+	ContextWindow executor.ContextWindowInput `json:"context_window"`
 }
 
 type BatchMemberExecutionInput struct {
@@ -75,6 +77,7 @@ type BatchMemberExecutionInput struct {
 	CLIType       string                      `json:"cli_type"`
 	ModelName     string                      `json:"model_name"`
 	ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+	ContextWindow executor.ContextWindowInput `json:"context_window"`
 }
 
 type Service struct{ db *sql.DB }
@@ -189,9 +192,9 @@ func (s *Service) Copy(ctx context.Context, groupUUID string) (*Group, error) {
 	all = append(all, source.Members...)
 	for _, member := range all {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO gt_expert_group_members
-			(uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid.NewString(), newUUID, member.MemberRole,
-			member.Name, member.Description, member.Avatar, member.Prompt, member.CLIType, member.ModelName, member.ThinkingLevel, now, now); err != nil {
+			(uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid.NewString(), newUUID, member.MemberRole,
+			member.Name, member.Description, member.Avatar, member.Prompt, member.CLIType, member.ModelName, member.ThinkingLevel, member.ContextWindow, now, now); err != nil {
 			return nil, fmt.Errorf("复制专家团成员失败: %w", err)
 		}
 	}
@@ -221,7 +224,7 @@ func (s *Service) Delete(ctx context.Context, groupUUID string) error {
 }
 
 func (s *Service) AddMember(ctx context.Context, groupUUID string, input MemberInput) (*Member, error) {
-	if err := executor.ValidateThinkingLevel(ctx, input.CLIType, input.ModelName, "", input.ThinkingLevel.Value); err != nil {
+	if err := executor.ValidateModelExecutionOptions(ctx, input.CLIType, input.ModelName, "", input.ThinkingLevel.Value, input.ContextWindow.Value); err != nil {
 		return nil, err
 	}
 	if err := validateMemberInput(input); err != nil {
@@ -245,10 +248,10 @@ func (s *Service) AddMember(ctx context.Context, groupUUID string, input MemberI
 	id := uuid.NewString()
 	now := time.Now().UnixMilli()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO gt_expert_group_members
-		(uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, groupUUID, role, strings.TrimSpace(input.Name),
+		(uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, groupUUID, role, strings.TrimSpace(input.Name),
 		strings.TrimSpace(input.Description), strings.TrimSpace(input.Avatar), strings.TrimSpace(input.Prompt),
-		strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), input.ThinkingLevel.Value, now, now); err != nil {
+		strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), input.ThinkingLevel.Value, input.ContextWindow.Value, now, now); err != nil {
 		return nil, fmt.Errorf("新增专家团成员失败: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE gt_expert_groups SET updated_at=? WHERE uuid=?`, now, groupUUID); err != nil {
@@ -279,15 +282,17 @@ func (s *Service) UpdateMember(ctx context.Context, groupUUID, memberUUID string
 		return nil, ErrMemberNotFound
 	}
 	level := executor.ResolveThinkingLevel(input.ThinkingLevel, input.CLIType, input.ModelName, previous.CLIType, previous.ModelName, previous.ThinkingLevel)
-	if input.ThinkingLevel.Present || level != previous.ThinkingLevel || input.CLIType != previous.CLIType || input.ModelName != previous.ModelName {
-		if err := executor.ValidateThinkingLevel(ctx, input.CLIType, input.ModelName, "", level); err != nil {
+	window := executor.ResolveContextWindow(input.ContextWindow, input.CLIType, input.ModelName, previous.CLIType, previous.ModelName, previous.ContextWindow)
+	if input.ThinkingLevel.Present || input.ContextWindow.Present || level != previous.ThinkingLevel || window != previous.ContextWindow || input.CLIType != previous.CLIType || input.ModelName != previous.ModelName {
+		if err := executor.ValidateModelExecutionOptions(ctx, input.CLIType, input.ModelName, "", level, window); err != nil {
 			return nil, err
 		}
 	}
 	input.ThinkingLevel.Value = level
+	input.ContextWindow.Value = window
 	// 云端团队专家团：仅允许本地配置执行方式（CLI/模型），编排字段由云端管理。
 	if _, ok := DefaultCloudStore().Get(groupUUID); ok {
-		return DefaultCloudStore().UpdateMemberExecution(groupUUID, memberUUID, input.CLIType, input.ModelName, input.ThinkingLevel)
+		return DefaultCloudStore().UpdateMemberExecution(groupUUID, memberUUID, input.CLIType, input.ModelName, input.ThinkingLevel, input.ContextWindow)
 	}
 	if err := validateMemberInput(input); err != nil {
 		return nil, err
@@ -304,9 +309,9 @@ func (s *Service) UpdateMember(ctx context.Context, groupUUID, memberUUID string
 			return nil, err
 		}
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE gt_expert_group_members SET member_role=?, name=?, description=?, avatar=?, prompt=?, cli_type=?, model_name=?, thinking_level=?, updated_at=?
+	result, err := tx.ExecContext(ctx, `UPDATE gt_expert_group_members SET member_role=?, name=?, description=?, avatar=?, prompt=?, cli_type=?, model_name=?, thinking_level=?, context_window=?, updated_at=?
 		WHERE uuid=? AND expert_group_uuid=?`, role, strings.TrimSpace(input.Name), strings.TrimSpace(input.Description),
-		strings.TrimSpace(input.Avatar), strings.TrimSpace(input.Prompt), strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), level,
+		strings.TrimSpace(input.Avatar), strings.TrimSpace(input.Prompt), strings.TrimSpace(input.CLIType), strings.TrimSpace(input.ModelName), level, window,
 		time.Now().UnixMilli(), memberUUID, groupUUID)
 	if err != nil {
 		return nil, fmt.Errorf("更新专家团成员失败: %w", err)
@@ -334,17 +339,27 @@ func (s *Service) BatchUpdateMemberExecution(ctx context.Context, groupUUID stri
 	if group.Leader != nil {
 		members = append(members, *group.Leader)
 	}
-	levels := make(map[string]string)
+	type modelParameters struct {
+		level  string
+		window int
+	}
+	parameters := make(map[string]modelParameters)
+	validated := make(map[modelParameters]bool)
 	for _, member := range members {
 		level := executor.ResolveThinkingLevel(input.ThinkingLevel, input.CLIType, input.ModelName, member.CLIType, member.ModelName, member.ThinkingLevel)
+		window := executor.ResolveContextWindow(input.ContextWindow, input.CLIType, input.ModelName, member.CLIType, member.ModelName, member.ContextWindow)
 		for _, id := range input.MemberUUIDs {
 			if id != member.UUID {
 				continue
 			}
-			if err := executor.ValidateThinkingLevel(ctx, input.CLIType, input.ModelName, "", level); err != nil {
-				return nil, err
+			config := modelParameters{level, window}
+			if !validated[config] {
+				if err := executor.ValidateModelExecutionOptions(ctx, input.CLIType, input.ModelName, "", level, window); err != nil {
+					return nil, err
+				}
+				validated[config] = true
 			}
-			levels[id] = level
+			parameters[id] = config
 		}
 	}
 	groupUUID = strings.TrimSpace(groupUUID)
@@ -374,7 +389,7 @@ func (s *Service) BatchUpdateMemberExecution(ctx context.Context, groupUUID stri
 	// 云端专家团只存在于内存缓存，不在 gt_expert_groups。单个成员配置已走这条路径，
 	// 批量配置必须同样先命中缓存，否则会误报「专家团不存在」。
 	if _, ok := DefaultCloudStore().Get(groupUUID); ok {
-		return DefaultCloudStore().BatchUpdateMemberExecution(groupUUID, memberUUIDs, input.CLIType, input.ModelName, input.ThinkingLevel)
+		return DefaultCloudStore().BatchUpdateMemberExecution(groupUUID, memberUUIDs, input.CLIType, input.ModelName, input.ThinkingLevel, input.ContextWindow)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -420,8 +435,8 @@ func (s *Service) BatchUpdateMemberExecution(ctx context.Context, groupUUID stri
 	now := time.Now().UnixMilli()
 	for _, memberUUID := range memberUUIDs {
 		result, err := tx.ExecContext(ctx, `UPDATE gt_expert_group_members
-			SET cli_type=?, model_name=?, thinking_level=?, updated_at=? WHERE uuid=? AND expert_group_uuid=?`,
-			input.CLIType, input.ModelName, levels[memberUUID], now, memberUUID, groupUUID)
+			SET cli_type=?, model_name=?, thinking_level=?, context_window=?, updated_at=? WHERE uuid=? AND expert_group_uuid=?`,
+			input.CLIType, input.ModelName, parameters[memberUUID].level, parameters[memberUUID].window, now, memberUUID, groupUUID)
 		if err != nil {
 			return nil, fmt.Errorf("批量配置专家团成员失败: %w", err)
 		}
@@ -455,10 +470,10 @@ func (s *Service) DeleteMember(ctx context.Context, groupUUID, memberUUID string
 
 func (s *Service) GetMember(ctx context.Context, groupUUID, memberUUID string) (*Member, error) {
 	var item Member
-	err := s.db.QueryRowContext(ctx, `SELECT uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, created_at, updated_at
+	err := s.db.QueryRowContext(ctx, `SELECT uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, created_at, updated_at
 		FROM gt_expert_group_members WHERE uuid=? AND expert_group_uuid=?`, memberUUID, groupUUID).Scan(
 		&item.UUID, &item.ExpertGroupUUID, &item.MemberRole, &item.Name, &item.Description, &item.Avatar,
-		&item.Prompt, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.CreatedAt, &item.UpdatedAt)
+		&item.Prompt, &item.CLIType, &item.ModelName, &item.ThinkingLevel, &item.ContextWindow, &item.CreatedAt, &item.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, ErrMemberNotFound
 	}
@@ -477,7 +492,7 @@ func (s *Service) ValidateReady(ctx context.Context, groupUUID string) (*Group, 
 }
 
 func (s *Service) loadMembers(ctx context.Context, item *Group) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, created_at, updated_at
+	rows, err := s.db.QueryContext(ctx, `SELECT uuid, expert_group_uuid, member_role, name, description, avatar, prompt, cli_type, model_name, thinking_level, context_window, created_at, updated_at
 		FROM gt_expert_group_members WHERE expert_group_uuid=?
 		ORDER BY CASE member_role WHEN 'leader' THEN 0 ELSE 1 END, created_at, rowid`, item.UUID)
 	if err != nil {
@@ -488,7 +503,7 @@ func (s *Service) loadMembers(ctx context.Context, item *Group) error {
 	for rows.Next() {
 		var member Member
 		if err := rows.Scan(&member.UUID, &member.ExpertGroupUUID, &member.MemberRole, &member.Name, &member.Description,
-			&member.Avatar, &member.Prompt, &member.CLIType, &member.ModelName, &member.ThinkingLevel, &member.CreatedAt, &member.UpdatedAt); err != nil {
+			&member.Avatar, &member.Prompt, &member.CLIType, &member.ModelName, &member.ThinkingLevel, &member.ContextWindow, &member.CreatedAt, &member.UpdatedAt); err != nil {
 			return err
 		}
 		if member.MemberRole == RoleLeader {

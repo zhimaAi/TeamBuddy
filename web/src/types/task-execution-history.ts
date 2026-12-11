@@ -10,6 +10,7 @@ export interface TaskExecutionHistorySummary {
   target_name: string
   model_name: string
   thinking_level?: string
+  context_window?: number
   started_at: number
   archived_at: number
 }

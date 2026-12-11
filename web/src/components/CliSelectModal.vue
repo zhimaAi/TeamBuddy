@@ -28,7 +28,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
-  confirm: [payload: { cli_type: string; model: string; thinking_level: string }]
+  confirm: [payload: { cli_type: string; model: string; thinking_level: string; context_window: number }]
 }>()
 
 const loading = ref(false)
@@ -36,9 +36,10 @@ const cliList = ref<DiscoveredCLI[]>([])
 const selectedType = ref('')
 const selectedModel = ref('')
 const thinkingLevel = ref('')
+const contextWindow = ref(0)
 const useCustomModel = ref(false)
 const customModel = ref('')
-const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedType.value, () => useCustomModel.value ? customModel.value.trim() : selectedModel.value, thinkingLevel)
+const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedType.value, () => useCustomModel.value ? customModel.value.trim() : selectedModel.value, thinkingLevel, contextWindow)
 const models = computed(() => directories.catalog(selectedType.value, { taskUuid: props.taskUuid })?.models || [])
 
 const selectedCli = () => cliList.value.find(item => item.type === selectedType.value)
@@ -136,7 +137,7 @@ function handleConfirm() {
   if (useCustomModel.value && model) {
     saveCustomModel(selectedType.value, model)
   }
-  emit('confirm', { cli_type: selectedType.value, model, thinking_level: thinkingLevel.value })
+  emit('confirm', { cli_type: selectedType.value, model, thinking_level: thinkingLevel.value, context_window: contextWindow.value })
   emit('update:open', false)
 }
 
@@ -187,7 +188,10 @@ function handleCancel() {
         </div>
 
         <div v-if="selectedCli()?.installed" class="cli-model-section">
-          <div class="cli-model-section__label">{{ t('components.cliSelect.modelConfig') }}</div>
+          <div class="cli-model-section__head">
+            <span class="cli-model-section__label">{{ t('components.cliSelect.modelConfig') }}</span>
+            <CliModelReadButton :cli-type="selectedType" :task-uuid="taskUuid" />
+          </div>
           <a-select
             v-if="!useCustomModel"
             v-model:value="selectedModel"
@@ -207,9 +211,8 @@ function handleCancel() {
             :placeholder="t('components.cliSelect.customPlaceholder')"
             allow-clear
           />
-          <CliThinkingSelect v-if="(useCustomModel ? customModel.trim() : selectedModel)" v-model="thinkingLevel" :cli-type="selectedType" :model-name="useCustomModel ? customModel.trim() : selectedModel" :task-uuid="taskUuid" />
+          <CliThinkingSelect v-if="(useCustomModel ? customModel.trim() : selectedModel)" v-model="thinkingLevel" v-model:context-window="contextWindow" :cli-type="selectedType" :model-name="useCustomModel ? customModel.trim() : selectedModel" :task-uuid="taskUuid" />
           <div class="cli-model-section__footer">
-            <CliModelReadButton :cli-type="selectedType" :task-uuid="taskUuid" />
             <a
               class="cli-model-section__toggle"
               @click="useCustomModel = !useCustomModel"
@@ -288,6 +291,17 @@ function handleCancel() {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.cli-model-section__head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.cli-model-section__head :deep(.model-read-notice) {
+  grid-column: 1 / -1;
 }
 
 .cli-model-section__label {

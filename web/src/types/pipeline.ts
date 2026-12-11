@@ -9,6 +9,7 @@ export interface ConversationRuntimeConfig {
   cli_type: string
   model_name: string
   thinking_level?: string
+  context_window?: number
 }
 
 export interface PipelineStep {
@@ -27,6 +28,7 @@ export interface PipelineStep {
   model?: string
   model_name?: string
   thinking_level?: string
+  context_window?: number
   sort_order: number
   status?: StepBusinessStatus
   execution_status?: ExecutionStatus
@@ -45,6 +47,7 @@ export interface ExpertMember {
   cli_type: string
   model_name: string
   thinking_level?: string
+  context_window?: number
   created_at?: number
   updated_at?: number
 }
@@ -74,6 +77,7 @@ export interface ReusableAgent {
   cli_type: string
   model_name: string
   thinking_level?: string
+  context_window?: number
 }
 
 export interface Pipeline {
@@ -112,7 +116,10 @@ export interface TaskProgress {
   cli_type?: string
   model?: string
   thinking_level?: string
+  context_window?: number
   thinking_level_sent?: string
+  context_window_sent?: number
+  context_window_resolution?: string
   thinking_resolution?: 'inherit' | 'sent' | 'rejected'
   session_uuid?: string
   execution_mode?: TaskExecutionMode

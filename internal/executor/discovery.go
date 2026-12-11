@@ -111,13 +111,13 @@ func cliDefinitions() []cliDefinition {
 			Type:          CLITypeQoder,
 			Name:          "Qoder CLI",
 			Executables:   cliExecutableNames(CLITypeQoder),
-			ModelResolver: resolveQoderModels,
+			ModelResolver: legacyQoderModels(CLITypeQoder),
 		},
 		{
 			Type:          CLITypeQoderCN,
 			Name:          "Qoder CLI (CN)",
 			Executables:   cliExecutableNames(CLITypeQoderCN),
-			ModelResolver: resolveQoderModels,
+			ModelResolver: legacyQoderModels(CLITypeQoderCN),
 		},
 		{
 			Type:          CLITypeQwen,
@@ -254,7 +254,7 @@ func ResolveVibeCodingExecutable(tool string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(tool)) {
 	case "codex_cli":
 		names = cliExecutableNames(CLITypeCodex)
-	case CLITypeClaude, CLITypeCodeBuddy, CLITypeQoder, CLITypePi, CLITypeAntigravity:
+	case CLITypeClaude, CLITypeCodeBuddy, CLITypeQoder, CLITypeQoderCN, CLITypePi, CLITypeAntigravity:
 		names = cliExecutableNames(tool)
 	default:
 		return "", fmt.Errorf("Vibe Coding 工具无效")
@@ -1231,91 +1231,66 @@ type qoderModelsOutput struct {
 	Name   string            `json:"name"`
 }
 
-// resolveQoderModels obtains the available model list through the
-// `qodercli --list-models` command. The command lists every model the account
-// can select and exits (headless mode). Its output shape has varied across
-// releases (JSON catalog vs. plain text), so the parser accepts a JSON object
-// keyed by model id, a JSON "models" array, a top-level JSON array, or
-// line-oriented text (including the SDK "value<TAB>displayName" form and the
-// "id - description" form). When the command cannot be queried a small
-// built-in catalog is used so the picker never shows an empty list.
-//
-// BYOK（自定义）模型需要额外处理：--list-models 的文本输出把 BYOK 模型显示为
-// "displayName (qoder-custom-<uuid>…)"，括号内的 provider key 被截断且带省略号，
-// 不是可执行的模型 id；完整 id（qoder-custom-<uuid>/<model>）只存在于
-// settings.json 的 providers 映射里，因此这里把两边合并。
-func resolveQoderModels(ctx context.Context, execPath string) []string {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-
-	output, err := runCLIProbe(ctx, execPath, false, "--list-models")
-	if err != nil {
-		return qoderMergeSettingsModels(nil)
-	}
-	return qoderMergeSettingsModels(parseQoderModelOutput(string(output)))
-}
-
-// qoderMergeSettingsModels 把 --list-models 的解析结果与 settings.json 里
-// BYOK 自定义模型的完整 id 合并：剔除 --list-models 中被截断的 BYOK 显示行
-// （无法作为 -m 参数），再补上 providers 映射还原出的完整 id。
-func qoderMergeSettingsModels(models []string) []string {
-	filtered := make([]string, 0, len(models))
-	for _, model := range models {
-		// BYOK 模型在 --list-models 里的显示形如 "name (qoder-custom-<uuid>…)"，
-		// id 被截断且不可执行；完整 id 由 qoderSettingsModelIDs 提供。
-		if strings.Contains(model, "(qoder-custom-") {
-			continue
+// legacyQoderModels projects names for callers of DiscoverCLIModels. The model
+// settings UI uses the SDK catalog, which also exposes capabilities.
+func legacyQoderModels(cliType string) func(context.Context, string) []string {
+	return func(ctx context.Context, execPath string) []string {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		output, err := runCLIProbe(ctx, execPath, false, "--list-models")
+		var models []string
+		if err == nil {
+			for _, model := range parseQoderModelOutput(string(output)) {
+				if !strings.Contains(model, "(qoder-custom-") {
+					models = append(models, model)
+				}
+			}
 		}
-		filtered = append(filtered, model)
+		return dedup(append(models, qoderSettingsModelIDs(cliType)...))
 	}
-	return dedup(append(filtered, qoderSettingsModelIDs()...))
 }
 
-// qoderSettingsModelIDs reads the BYOK custom model ids from the Qoder CLI
-// settings files (international ~/.qoder and CN ~/.qoder-cn). Each provider
-// entry yields "<providerKey>/<model>" which is exactly the id `qodercli -m`
-// expects for custom models.
-func qoderSettingsModelIDs() []string {
+// qoderSettingsModelIDs reads model identifiers from the selected edition's settings.
+func qoderSettingsModelIDs(cliType string) []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
 	}
+	dir := ".qoder"
+	if cliType == CLITypeQoderCN {
+		dir = ".qoder-cn"
+	}
+	raw, err := os.ReadFile(filepath.Join(home, dir, "settings.json"))
+	if err != nil {
+		return nil
+	}
+	var settings struct {
+		Providers map[string]struct {
+			Model  string `json:"model"`
+			Models []struct {
+				Model string `json:"model"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if json.Unmarshal(raw, &settings) != nil {
+		return nil
+	}
 	var ids []string
-	for _, dir := range []string{".qoder", ".qoder-cn"} {
-		raw, err := os.ReadFile(filepath.Join(home, dir, "settings.json"))
-		if err != nil {
-			continue
+	for key, provider := range settings.Providers {
+		if provider.Model != "" {
+			ids = append(ids, key+"/"+provider.Model)
 		}
-		var settings struct {
-			Providers map[string]struct {
-				Model  string `json:"model"`
-				Models []struct {
-					Model string `json:"model"`
-				} `json:"models"`
-			} `json:"providers"`
-		}
-		if json.Unmarshal(raw, &settings) != nil {
-			continue
-		}
-		for providerKey, provider := range settings.Providers {
-			seen := map[string]bool{}
-			if provider.Model != "" {
-				ids = append(ids, providerKey+"/"+provider.Model)
-				seen[provider.Model] = true
-			}
-			for _, model := range provider.Models {
-				if model.Model != "" && !seen[model.Model] {
-					ids = append(ids, providerKey+"/"+model.Model)
-					seen[model.Model] = true
-				}
+		for _, model := range provider.Models {
+			if model.Model != "" {
+				ids = append(ids, key+"/"+model.Model)
 			}
 		}
 	}
-	return ids
+	return dedup(ids)
 }
 
 // parseQoderModelOutput extracts model ids from `qodercli --list-models` output,
-// accepting the JSON and plain-text shapes described on resolveQoderModels.
+// accepting JSON and plain-text shapes used across releases.
 func parseQoderModelOutput(output string) []string {
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {

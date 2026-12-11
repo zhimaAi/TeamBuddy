@@ -783,6 +783,7 @@ type dingtalkCLIConfigResult struct {
 	CLICType      string
 	CLIModel      string
 	ThinkingLevel string
+	ContextWindow int
 	Workspace     string
 	Enabled       bool
 }
@@ -790,8 +791,8 @@ type dingtalkCLIConfigResult struct {
 func (d *dingtalkChannel) readChannelCLIConfig(ctx context.Context) dingtalkCLIConfigResult {
 	var cfg dingtalkCLIConfigResult
 	_ = d.db.QueryRowContext(ctx, `
-		SELECT cli_type, cli_model, thinking_level, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`,
-		ChannelTypeDingtalk).Scan(&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.Workspace, &cfg.Enabled)
+		SELECT cli_type, cli_model, thinking_level, context_window, workspace, enabled FROM gt_remote_channel_cli_configs WHERE channel_type=?`,
+		ChannelTypeDingtalk).Scan(&cfg.CLICType, &cfg.CLIModel, &cfg.ThinkingLevel, &cfg.ContextWindow, &cfg.Workspace, &cfg.Enabled)
 	if !cfg.Enabled {
 		cfg.Enabled = true
 	}
@@ -809,6 +810,7 @@ func (d *dingtalkChannel) getCLIConfig(c *gin.Context) {
 		"cli_type":       cfg.CLICType,
 		"cli_model":      cfg.CLIModel,
 		"thinking_level": cfg.ThinkingLevel,
+		"context_window": cfg.ContextWindow,
 		"workspace":      workspace,
 		"enabled":        cfg.Enabled,
 	})
@@ -817,6 +819,7 @@ func (d *dingtalkChannel) getCLIConfig(c *gin.Context) {
 func (d *dingtalkChannel) saveCLIConfig(c *gin.Context) {
 	var req struct {
 		ThinkingLevel executor.ThinkingLevelInput `json:"thinking_level"`
+		ContextWindow executor.ContextWindowInput `json:"context_window"`
 		CLICType      string                      `json:"cli_type"`
 		CLIModel      string                      `json:"cli_model"`
 		Workspace     string                      `json:"workspace"`
@@ -838,22 +841,23 @@ func (d *dingtalkChannel) saveCLIConfig(c *gin.Context) {
 		enabledInt = 1
 	}
 	now := time.Now().UnixMilli()
-	level, err := resolveRemoteThinking(c.Request.Context(), d.db, ChannelTypeDingtalk, req.CLICType, req.CLIModel, req.Workspace, req.ThinkingLevel)
+	level, window, err := resolveRemoteModelOptions(c.Request.Context(), d.db, ChannelTypeDingtalk, req.CLICType, req.CLIModel, req.Workspace, req.ThinkingLevel, req.ContextWindow)
 	if err != nil {
 		i18n.LocalServerError(c, http.StatusBadRequest, err)
 		return
 	}
 	_, err = d.db.ExecContext(c.Request.Context(), `
-		INSERT INTO gt_remote_channel_cli_configs (channel_type, cli_type, cli_model, thinking_level, workspace, enabled, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO gt_remote_channel_cli_configs (channel_type, cli_type, cli_model, thinking_level, context_window, workspace, enabled, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(channel_type) DO UPDATE SET
 			cli_type=excluded.cli_type,
 			cli_model=excluded.cli_model,
 			thinking_level=excluded.thinking_level,
+			context_window=excluded.context_window,
 			workspace=excluded.workspace,
 			enabled=excluded.enabled,
 			updated_at=excluded.updated_at`,
-		ChannelTypeDingtalk, req.CLICType, req.CLIModel, level, req.Workspace, enabledInt, now)
+		ChannelTypeDingtalk, req.CLICType, req.CLIModel, level, window, req.Workspace, enabledInt, now)
 	if err != nil {
 		i18n.Error(c, http.StatusInternalServerError, "remote_channel_cli_config_save_failed", "channel_cli_config_save_failed")
 		return

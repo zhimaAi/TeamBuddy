@@ -16,10 +16,20 @@ import (
 )
 
 const (
-	qoderMarker     = "TeamBuddy-Qoder-IDE: "
+	qoderMarker     = "TeamBuddy-Qoder-App: "
+	qoderCLIMarker  = "TeamBuddy-Qoder: "
 	maxInputBytes   = 2 << 20
 	maxContentRunes = taskskillclient.MaxActivityContentRunes
 )
+
+func isSupportedQoderHookTool(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case "qoder_app", "qoder_cn_app", "qoder", "qoder-cn":
+		return true
+	default:
+		return false
+	}
+}
 
 var qoderSessionPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,254}[A-Za-z0-9])?$`)
 
@@ -50,6 +60,7 @@ type qoderEvent struct {
 type qoderBinding struct {
 	TaskUUID       string `json:"task_uuid"`
 	ExecutionIndex int    `json:"execution_index"`
+	Tool           string `json:"tool"`
 }
 
 func readEvent(input io.Reader) (qoderEvent, error) {
@@ -67,7 +78,13 @@ func readEvent(input io.Reader) (qoderEvent, error) {
 func parseQoderMarker(prompt string) (*qoderBinding, error) {
 	var result *qoderBinding
 	for _, line := range strings.Split(prompt, "\n") {
-		if !strings.HasPrefix(line, qoderMarker) {
+		var matchedPrefix string
+		switch {
+		case strings.HasPrefix(line, qoderMarker):
+			matchedPrefix = qoderMarker
+		case strings.HasPrefix(line, qoderCLIMarker):
+			matchedPrefix = qoderCLIMarker
+		default:
 			continue
 		}
 		if result != nil {
@@ -76,15 +93,20 @@ func parseQoderMarker(prompt string) (*qoderBinding, error) {
 		var raw struct {
 			TaskUUID string `json:"task_uuid"`
 			Index    *int   `json:"execution_index"`
+			Tool     string `json:"tool"`
 		}
-		if json.Unmarshal([]byte(strings.TrimPrefix(line, qoderMarker)), &raw) != nil || raw.Index == nil || *raw.Index < 0 {
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, matchedPrefix)), &raw) != nil || raw.Index == nil || *raw.Index < 0 {
 			return nil, errors.New("invalid Qoder task binding marker")
+		}
+		tool := strings.ToLower(strings.TrimSpace(raw.Tool))
+		if !isSupportedQoderHookTool(tool) {
+			return nil, errors.New("invalid Qoder task binding tool")
 		}
 		id, err := taskskillclient.NormalizeTaskID(raw.TaskUUID)
 		if err != nil {
 			return nil, err
 		}
-		result = &qoderBinding{TaskUUID: id, ExecutionIndex: *raw.Index}
+		result = &qoderBinding{TaskUUID: id, ExecutionIndex: *raw.Index, Tool: tool}
 	}
 	return result, nil
 }
@@ -114,7 +136,7 @@ func prepareActivity(event qoderEvent, state qoderState, hasMarker bool) (*qoder
 }
 
 func writeContext(output io.Writer, event qoderEvent, state qoderState, deferred bool) error {
-	contextText := fmt.Sprintf("TEAMBUDDY_QODER_SESSION_ID=%s\nTeamBuddy task_uuid=%s; execution_index=%d; tool=qoder_ide. User messages and final replies are reported by native Hooks only. Use the teambuddy Skill to read task/history and update business status; do not report activities again. A Stop event does not mean the task is done.", event.SessionID, state.TaskUUID, state.ExecutionIndex)
+	contextText := fmt.Sprintf("TEAMBUDDY_QODER_SESSION_ID=%s\nTeamBuddy task_uuid=%s; execution_index=%d; tool=%s. Session binding, user messages, and final replies are reported by native Hooks only. Use the teambuddy Skill only to read task/history and update business status; do not bind sessions or report activities through Skill/MCP. A Stop event does not mean the task is done.", event.SessionID, state.TaskUUID, state.ExecutionIndex, state.Tool)
 	if deferred {
 		contextText += "\nTask callback failed; do not claim synchronization succeeded. Pending events remain local."
 	}

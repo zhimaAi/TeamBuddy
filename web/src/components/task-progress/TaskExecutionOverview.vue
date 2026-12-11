@@ -20,7 +20,7 @@
 </template>
 
 <script setup lang="ts">
-import { DEFAULT_CLI_MODEL } from '@/utils/cliModelOptions'
+import { DEFAULT_CLI_MODEL, formatContextWindow } from '@/utils/cliModelOptions'
 import { computed, ref, watch } from 'vue'
 import { CheckOutlined, PlusOutlined, SettingOutlined, TeamOutlined } from '@ant-design/icons-vue'
 import AgentStepStrip from './AgentStepStrip.vue'
@@ -60,17 +60,19 @@ const modeLogo = computed(() => props.task.execution_mode === 'vibe_coding' ? vi
 const modeLabel = computed(() => props.task.execution_mode === 'pipeline' ? t('workflows.task.common.pipeline') : isExpertGroup.value ? t('agents.expertTeam') : props.task.execution_mode === 'vibe_coding' ? t('workflows.task.assign.vibeCodingMode') : t('workflows.task.common.directExecution'))
 const executionAvatar = computed(() => isExpertGroup.value ? props.task.expert_group_avatar_snapshot : props.task.execution_mode === 'pipeline' ? props.task.pipeline_avatar_snapshot : '')
 const executionLabel = computed(() => {
+  const thinking = props.task.thinking_level ? t('components.cliThinking.requested', { level: props.task.thinking_level }) : ''
+  const window = props.task.context_window ? t('components.cliModelParams.requestedWindow', { value: formatContextWindow(props.task.context_window) }) : ''
   if (isExpertGroup.value) return props.task.expert_group_name_snapshot || t('workflows.task.common.unassignedExecution')
   if (props.task.execution_mode === 'pipeline') return props.task.pipeline_name_snapshot || t('workflows.task.common.unassignedPipeline')
   if (props.task.execution_mode === 'vibe_coding') {
     const label = vibeToolDisplayLabel(props.task.execution_tool || '', t(vibeToolLabelKey(props.task.execution_tool || '')), props.task.execution_tool_name)
-    return props.task.execution_model ? `${label} · ${props.task.execution_model}` : label
+    return [label, props.task.execution_model, thinking, window].filter(Boolean).join(' · ')
   }
   if (props.task.execution_mode === 'cli') {
     const cli = cliDisplayName(props.task.execution_tool || '')
     const selected = props.task.execution_model || steps.value[0]?.model_name
     const model = selected === DEFAULT_CLI_MODEL ? t('components.cliSelect.modelDefault') : selected
-    return [cli, model, props.task.thinking_level ? t('components.cliThinking.requested', { level: props.task.thinking_level }) : ''].filter(Boolean).join(' · ')
+    return [cli, model, thinking, window].filter(Boolean).join(' · ')
   }
   return t('workflows.task.common.unassignedExecution')
 })

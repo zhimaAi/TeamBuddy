@@ -51,7 +51,7 @@ export async function ensureCodexSync({ initial, confirmed = false, parentModalZ
       let closed = false, busy = false, awaitingReturn = false, focusPending = false
       const dialog = Modal.confirm({
         title: t(cli ? 'settings.codexReporting.cli.title' : 'settings.codexReporting.title'), content: syncContent(state, cli),
-        okText: actionLabel(state), cancelText: t('workflows.task.detail.qoderIDELater'),
+        okText: actionLabel(state), cancelText: t('workflows.task.detail.qoderAppLater'),
         zIndex: parentModalZIndex === undefined ? undefined : parentModalZIndex + 1,
         maskClosable: false,
         onOk(_close: () => void) { void run(false) },

@@ -47,8 +47,8 @@
       </a-select-option>
     </a-select>
     <CliModelReadButton :cli-type="batchCliType" :disabled="saving" />
-    <a-checkbox v-model:checked="configureThinking" :disabled="saving">{{ t('components.cliThinking.configure') }}</a-checkbox>
-    <CliThinkingSelect v-if="configureThinking && batchCliType && batchModelName" v-model="thinkingLevel" :cli-type="batchCliType" :model-name="batchModelName" />
+    <a-checkbox v-model:checked="configureThinking" :disabled="saving">{{ t(isQoderCLI(batchCliType) ? 'components.cliModelParams.configure' : 'components.cliThinking.configure') }}</a-checkbox>
+    <CliThinkingSelect v-if="configureThinking && batchCliType && batchModelName" v-model="thinkingLevel" v-model:context-window="contextWindow" :cli-type="batchCliType" :model-name="batchModelName" />
     <a-button
       type="primary"
       size="small"
@@ -73,6 +73,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import CliModelReadButton from '@/components/CliModelReadButton.vue'
+import { isQoderCLI } from '@/utils/cliModelOptions'
 import CliThinkingSelect from '@/components/CliThinkingSelect.vue'
 import { useCliThinkingSelection } from '@/composables/useCliThinkingSelection'
 import { message } from 'ant-design-vue'
@@ -87,7 +88,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  apply: [payload: { cliType: string; modelName: string; thinkingLevel?: string }]
+  apply: [payload: { cliType: string; modelName: string; thinkingLevel?: string; contextWindow?: number }]
   cancel: []
 }>()
 
@@ -96,7 +97,8 @@ const batchCliType = ref('')
 const batchModelName = ref('')
 const configureThinking = ref(false)
 const thinkingLevel = ref('')
-const { resetThinkingDrafts } = useCliThinkingSelection(() => batchCliType.value, () => batchModelName.value, thinkingLevel)
+const contextWindow = ref(0)
+const { resetThinkingDrafts } = useCliThinkingSelection(() => batchCliType.value, () => batchModelName.value, thinkingLevel, contextWindow)
 const {
   cliLoading,
   cliOptions,
@@ -120,7 +122,7 @@ function handleCliChange(cliType: string) {
 
 function apply() {
   if (!canApply.value) return
-  emit('apply', { cliType: batchCliType.value, modelName: batchModelName.value, thinkingLevel: configureThinking.value ? thinkingLevel.value : undefined })
+  emit('apply', { cliType: batchCliType.value, modelName: batchModelName.value, thinkingLevel: configureThinking.value ? thinkingLevel.value : undefined, contextWindow: configureThinking.value && isQoderCLI(batchCliType.value) ? contextWindow.value : undefined })
 }
 
 function cancel() {
@@ -149,6 +151,7 @@ onMounted(async () => {
   bottom: 24px;
   left: 24px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 16px 12px;
@@ -156,6 +159,10 @@ onMounted(async () => {
   border-radius: 16px;
   background: #fff;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+
+.batch-bar :deep(.model-read-notice) {
+  flex: 1 0 100%;
 }
 
 .batch-count {

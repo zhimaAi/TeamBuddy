@@ -118,7 +118,7 @@ func (h *TasksHandler) getCodexCapability(c *gin.Context) {
 			item["message"] = i18n.T(c, vibeCapabilityMessageKey(tool, reason))
 		}
 		switch tool {
-		case taskruntime.ExecutionToolCodex, taskruntime.ExecutionToolAntigravityApp:
+		case taskruntime.ExecutionToolCodex, taskruntime.ExecutionToolAntigravityApp, taskruntime.ExecutionToolQoderApp, taskruntime.ExecutionToolQoderCNApp:
 			// 应用由桌面端打开，不探测 CLI 可执行文件。
 			item["installed"] = true
 		default:
@@ -188,7 +188,7 @@ func (h *TasksHandler) getTaskForSkill(c *gin.Context) {
 		return
 	}
 	nativeThread := ""
-	if b, ok := validVibeCodingSession(bindingJSON, executionTool); ok && b.ReportingOwner == "hooks" {
+	if b, ok := validVibeCodingSession(bindingJSON, executionTool); ok && (b.ReportingOwner == "hooks" || supportsQoderTaskHooks(executionTool)) {
 		nativeThread = b.ThreadID
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -208,11 +208,11 @@ func (h *TasksHandler) getCodexContext(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var legacyWorkDir, taskDir, executionMode, executionTool, sessionJSON, model, title string
-	var executionIndex int
+	var legacyWorkDir, taskDir, executionMode, executionTool, sessionJSON, model, title, thinkingLevel string
+	var executionIndex, contextWindow int
 	err := h.taskDB().QueryRowContext(c.Request.Context(), `SELECT work_dir, COALESCE(task_dir,''), execution_mode, execution_tool,
-		vibe_coding_session_json, execution_index, vibe_coding_model, title FROM gt_tasks WHERE uuid=?`, taskUUID).
-		Scan(&legacyWorkDir, &taskDir, &executionMode, &executionTool, &sessionJSON, &executionIndex, &model, &title)
+		vibe_coding_session_json, execution_index, vibe_coding_model, title, vibe_coding_thinking_level, vibe_coding_context_window FROM gt_tasks WHERE uuid=?`, taskUUID).
+		Scan(&legacyWorkDir, &taskDir, &executionMode, &executionTool, &sessionJSON, &executionIndex, &model, &title, &thinkingLevel, &contextWindow)
 	if err == sql.ErrNoRows {
 		i18n.Error(c, http.StatusNotFound, "localserver_task_not_found", "task_not_found")
 		return
@@ -247,8 +247,11 @@ func (h *TasksHandler) getCodexContext(c *gin.Context) {
 	promptKey := "localserver_codex_task_prompt"
 	boundSession, hasSession := validVibeCodingSession(sessionJSON, executionTool)
 	nativeHooks := supportsVibeTaskHooks(executionTool) && (!hasSession || boundSession.ReportingOwner == "hooks")
+	qoderHooks := supportsQoderTaskHooks(executionTool)
 	if nativeHooks {
 		promptKey = "localserver_codex_hooks_task_prompt"
+	} else if qoderHooks {
+		promptKey = "localserver_qoder_hooks_task_prompt"
 	}
 	if executionTool == taskruntime.ExecutionToolGeneric {
 		promptKey = "localserver_generic_task_prompt"
@@ -257,18 +260,28 @@ func (h *TasksHandler) getCodexContext(c *gin.Context) {
 		"SkillPath": linkPath, "TaskUUID": taskUUID, "Tool": executionTool,
 		"ExecutionIndex": executionIndex, "OutputDirSection": vibeOutputDirSection(c, taskDir),
 	})
-	if executionTool == taskruntime.ExecutionToolQoderIDE {
-		prompt = "/teambuddy\n" + prompt
-		prompt += "\n\n" + i18n.Format(c, "localserver_qoder_ide_task_prompt", i18n.Params{"WorkDir": workDirs[0]})
-		marker, _ := json.Marshal(gin.H{"task_uuid": taskUUID, "execution_index": executionIndex})
-		prompt += "\nTeamBuddy-Qoder-IDE: " + string(marker)
+	if qoderHooks {
+		marker, _ := json.Marshal(gin.H{"task_uuid": taskUUID, "execution_index": executionIndex, "tool": executionTool})
+		if isQoderAppTool(executionTool) {
+			prompt = "/teambuddy\n" + prompt
+			prompt += "\n\n" + i18n.Format(c, "localserver_qoder_app_task_prompt", i18n.Params{"WorkDir": workDirs[0]})
+			prompt += "\nTeamBuddy-Qoder-App: " + string(marker)
+		} else {
+			prompt += "\nTeamBuddy-Qoder: " + string(marker)
+		}
+	}
+	if (executionTool == taskruntime.ExecutionToolQoder || executionTool == taskruntime.ExecutionToolQoderCN) && !hasSession {
+		if err := executor.ValidateModelExecutionOptions(c.Request.Context(), executionTool, model, workDirs[0], thinkingLevel, contextWindow); err != nil {
+			i18n.LocalServerError(c, http.StatusBadRequest, err)
+			return
+		}
 	}
 	response := gin.H{
 		"task_uuid": taskUUID, "work_dir": workDirs[0], "prompt": prompt,
-		"tool": executionTool, "launch": vibeLaunchKind(executionTool), "model_name": model,
+		"tool": executionTool, "launch": vibeLaunchKind(executionTool), "model_name": model, "thinking_level": thinkingLevel, "context_window": contextWindow,
 	}
-	if nativeHooks {
-		if hasSession {
+	if nativeHooks || qoderHooks {
+		if nativeHooks && hasSession {
 			response["delivery_warning"] = codexhook.DeliveryWarning(taskUUID, boundSession.ThreadID, executionTool, executionIndex)
 		}
 		response["reporting_owner"] = "hooks"
@@ -312,7 +325,7 @@ func (h *TasksHandler) updateVibeCodingSessionFromSkill(c *gin.Context) {
 	body.Type = strings.ToLower(strings.TrimSpace(body.Type))
 	body.ThreadID = strings.TrimSpace(body.ThreadID)
 	body.ToolName = strings.TrimSpace(body.ToolName)
-	if body.ReportingOwner != "" && (!supportsVibeTaskHooks(body.Type) || body.ReportingOwner != "hooks") {
+	if body.ReportingOwner != "" && (!(supportsVibeTaskHooks(body.Type) || supportsQoderTaskHooks(body.Type)) || body.ReportingOwner != "hooks") {
 		i18n.Error(c, http.StatusBadRequest, "localserver_vibe_session_type_invalid", "vibe_session_type_invalid")
 		return
 	}
@@ -399,12 +412,15 @@ func (h *TasksHandler) updateVibeCodingSessionFromSkill(c *gin.Context) {
 	}
 	body.ThreadID = normalizedThreadID
 	if bound, ok := validVibeCodingSession(boundJSON, body.Type); ok {
-		if bound.ThreadID != body.ThreadID || body.ReportingOwner != "" && body.ReportingOwner != bound.ReportingOwner {
+		upgradeQoderLegacyHook := supportsQoderTaskHooks(body.Type) && bound.ReportingOwner == "" && body.ReportingOwner == "hooks"
+		if bound.ThreadID != body.ThreadID || body.ReportingOwner != "" && body.ReportingOwner != bound.ReportingOwner && !upgradeQoderLegacyHook {
 			i18n.Error(c, http.StatusConflict, "localserver_vibe_session_stale", "vibe_session_stale")
 			return
 		}
 		// An idempotent legacy bind must not remove the native callback owner.
-		body.ReportingOwner = bound.ReportingOwner
+		if body.ReportingOwner == "" {
+			body.ReportingOwner = bound.ReportingOwner
+		}
 		body.ExplicitPrivacy = bound.ExplicitPrivacy
 	}
 	// Remote dispatch may resume this exact binding. Its handshake is
@@ -428,6 +444,24 @@ func (h *TasksHandler) updateVibeCodingSessionFromSkill(c *gin.Context) {
 			body.ExplicitPrivacy = explicit && !hasRecords && (strings.TrimSpace(boundJSON) == "" || strings.TrimSpace(boundJSON) == "{}")
 			if taken {
 				i18n.Error(c, 409, "localserver_vibe_session_stale", "vibe_session_stale")
+				return
+			}
+		} else if supportsQoderTaskHooks(body.Type) {
+			if body.ReportingOwner != "hooks" {
+				i18n.Error(c, http.StatusConflict, "localserver_vibe_session_stale", "vibe_session_stale")
+				return
+			}
+			var taken bool
+			err = tx.QueryRowContext(c.Request.Context(), `SELECT EXISTS(
+				SELECT 1 FROM gt_tasks WHERE uuid<>? AND execution_mode='vibe_coding' AND execution_tool=?
+				AND json_extract(CASE WHEN json_valid(vibe_coding_session_json) THEN vibe_coding_session_json END,'$.thread_id')=?
+			)`, taskUUID, body.Type, body.ThreadID).Scan(&taken)
+			if err != nil {
+				i18n.LocalServerError(c, http.StatusInternalServerError, err)
+				return
+			}
+			if taken {
+				i18n.Error(c, http.StatusConflict, "localserver_vibe_session_stale", "vibe_session_stale")
 				return
 			}
 		}
@@ -689,7 +723,7 @@ func (h *TasksHandler) updateTaskStatusFromSkill(c *gin.Context) {
 		return
 	}
 	executionTool = strings.ToLower(strings.TrimSpace(executionTool))
-	if bound, ok := validVibeCodingSession(boundJSON, executionTool); supportsVibeTaskHooks(executionTool) && (!ok || bound.ReportingOwner == "hooks" && strings.TrimSpace(body.ThreadID) == "") {
+	if bound, ok := validVibeCodingSession(boundJSON, executionTool); (supportsVibeTaskHooks(executionTool) || supportsQoderTaskHooks(executionTool)) && (!ok || (bound.ReportingOwner == "hooks" || supportsQoderTaskHooks(executionTool)) && strings.TrimSpace(body.ThreadID) == "") {
 		i18n.Error(c, http.StatusConflict, "localserver_vibe_session_stale", "vibe_session_stale")
 		return
 	}
@@ -838,7 +872,8 @@ func (h *TasksHandler) createSkillActivity(c *gin.Context) {
 		}
 	}
 	bound, hasBinding := validVibeCodingSession(boundJSON, executionTool)
-	native := supportsVibeTaskHooks(executionTool) && (!hasBinding || bound.ReportingOwner == "hooks")
+	qoderNative := supportsQoderTaskHooks(executionTool)
+	native := qoderNative || (supportsVibeTaskHooks(executionTool) && (!hasBinding || bound.ReportingOwner == "hooks"))
 	if (body.Source == "hooks") != native || native && body.ThreadID == "" {
 		i18n.Error(c, http.StatusConflict, "localserver_codex_hooks_activity_owned", "native_activity_owned")
 		return
@@ -989,6 +1024,25 @@ func validateTaskSkillUUID(c *gin.Context) (string, bool) {
 
 func supportsVibeTaskHooks(tool string) bool {
 	return supportsCodexTaskHooks(tool) || tool == taskruntime.ExecutionToolAntigravity || tool == taskruntime.ExecutionToolAntigravityApp
+}
+
+func supportsQoderTaskHooks(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case taskruntime.ExecutionToolQoder, taskruntime.ExecutionToolQoderCN,
+		taskruntime.ExecutionToolQoderApp, taskruntime.ExecutionToolQoderCNApp:
+		return true
+	default:
+		return false
+	}
+}
+
+func isQoderAppTool(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case taskruntime.ExecutionToolQoderApp, taskruntime.ExecutionToolQoderCNApp:
+		return true
+	default:
+		return false
+	}
 }
 
 func supportsCodexTaskHooks(tool string) bool {

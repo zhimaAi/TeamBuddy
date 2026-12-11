@@ -98,8 +98,8 @@ func handleAgyApp(ctx context.Context, client *taskskillclient.Client, root stri
 	if rel == "" { // Global configuration also fires in CLI/IDE; never open their transcripts.
 		return finish()
 	}
-	prompt := strings.TrimSpace(e.Prompt)
-	if prompt == "" {
+	prompt := e.Prompt
+	if strings.TrimSpace(prompt) == "" {
 		return finish()
 	}
 	body, ticket, count := appPrompt(prompt)
@@ -158,6 +158,7 @@ func handleAgyApp(ctx context.Context, client *taskskillclient.Client, root stri
 	if !newClaim && count != 0 && (count != 1 || ticket != s.LaunchID) {
 		return finish() // Do not report another task's launch message into this one.
 	}
+	// Antigravity preserves the blank lines around prefilled text in its transcript.
 	turn, answer, err := readAgyTurn(ctx, home, rel, prompt, newClaim)
 	if newClaim {
 		if err != nil || turn == "" || !queueAgy(&s, turn, "question", body) {

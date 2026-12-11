@@ -177,6 +177,7 @@
             :selected-cli-type="selectedCliType"
             :selected-model-name="selectedModelName"
             :thinking-level="selectedThinkingLevel"
+            :context-window="selectedContextWindow"
             :task-uuid="taskUuid"
             :model-options="modelOptions"
             :model-loading="modelLoading"
@@ -185,11 +186,12 @@
             @select-cli="handleCliChange"
             @select-model="handleModelChange"
             @select-thinking="handleThinkingChange"
+            @select-context-window="handleContextWindowChange"
           >
             <button
               type="button"
               class="tool-button cli-picker-trigger"
-              :title="runtimeTriggerLabel"
+              :title="runtimeTriggerTitle"
               aria-haspopup="dialog"
               :aria-expanded="cliPickerOpen"
               :aria-label="t('workflows.task.progress.chooseRuntime')"
@@ -313,7 +315,7 @@ import type { TaskWithDetails } from '@/types/task-detail'
 import { cliLogo } from '@/composables/useCliLogo'
 import { useChatRuntimeDefaults } from '@/composables/useChatRuntimeDefaults'
 import { useCliThinkingSelection } from '@/composables/useCliThinkingSelection'
-import { DEFAULT_CLI_MODEL } from '@/utils/cliModelOptions'
+import { DEFAULT_CLI_MODEL, formatContextWindow } from '@/utils/cliModelOptions'
 import { useCliModelOptions } from '@/composables/useCliModelOptions'
 import { useTaskImageAttachments } from '@/composables/useTaskImageAttachments'
 import { readComposerDraftReferences, writeComposerDraftReferences } from '@/composables/useComposerDraft'
@@ -376,6 +378,7 @@ const props = withDefaults(
     cliType?: string
     modelName?: string
     thinkingLevel?: string
+    contextWindow?: number
     startMode?: boolean
     showWorkDirectory?: boolean
     workDirectory?: string
@@ -462,7 +465,8 @@ const filteredExpertMembers = computed(() => props.expertMembers.filter((member)
 const selectedCliType = ref('')
 const selectedModelName = ref('')
 const selectedThinkingLevel = ref('')
-const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedCliType.value, () => selectedModelName.value, selectedThinkingLevel)
+const selectedContextWindow = ref(0)
+const { resetThinkingDrafts } = useCliThinkingSelection(() => selectedCliType.value, () => selectedModelName.value, selectedThinkingLevel, selectedContextWindow)
 const runtimeTouched = ref(false)
 const cliPickerOpen = ref(false)
 const preparingSubmission = ref(false)
@@ -552,6 +556,11 @@ const runtimeTriggerLabel = computed(() => {
   if (selectedCliType.value) return selectedCliLabel.value
   return t('workflows.task.progress.chooseCli')
 })
+const runtimeTriggerTitle = computed(() => [
+  runtimeTriggerLabel.value,
+  selectedThinkingLevel.value && t('components.cliThinking.requested', { level: selectedThinkingLevel.value }),
+  selectedContextWindow.value && t('components.cliModelParams.requestedWindow', { value: formatContextWindow(selectedContextWindow.value) }),
+].filter(Boolean).join(' · '))
 /**
  * # 引用只需要任务上下文（文件列表接口就是 /tasks/:uuid/files）。
  * 不能复用 runtimeEnabled：它依赖 currentStep，而 CLI 直接执行与专家团这两种模式
@@ -1604,6 +1613,7 @@ async function handleSubmit() {
         cli_type: selectedCliType.value,
         model_name: selectedModelName.value,
         thinking_level: selectedThinkingLevel.value,
+        context_window: selectedContextWindow.value,
       },
 	  member_uuid: selectedExpertMember.value?.uuid,
     })
@@ -1625,6 +1635,7 @@ function persistRuntimeSelection() {
     cli_type: selectedCliType.value,
     model_name: selectedModelName.value,
     thinking_level: selectedThinkingLevel.value,
+    context_window: selectedContextWindow.value,
   })
 }
 
@@ -1643,9 +1654,11 @@ async function initialiseRuntimeConfig() {
   const defaultCLI = props.cliType || snapshotCLI
   const defaultModel = props.modelName || snapshotModel
   const defaultThinking = props.thinkingLevel ?? (defaultCLI === snapshotCLI && defaultModel === snapshotModel ? props.currentStep?.thinking_level ?? props.executionTask?.thinking_level ?? '' : '')
+  const defaultWindow = props.contextWindow ?? (defaultCLI === snapshotCLI && defaultModel === snapshotModel ? props.currentStep?.context_window ?? props.executionTask?.context_window ?? 0 : 0)
   selectedCliType.value = cached?.cli_type || defaultCLI
   selectedModelName.value = cached?.model_name || defaultModel || (selectedCliType.value ? DEFAULT_CLI_MODEL : '')
   selectedThinkingLevel.value = cached?.thinking_level ?? (selectedCliType.value === defaultCLI && selectedModelName.value === defaultModel ? defaultThinking : '')
+  selectedContextWindow.value = cached?.context_window ?? (selectedCliType.value === defaultCLI && selectedModelName.value === defaultModel ? defaultWindow : 0)
   resetThinkingDrafts()
   if (!runtimeEnabled.value) return
 
@@ -1656,6 +1669,7 @@ async function initialiseRuntimeConfig() {
       selectedCliType.value = defaultCLI
       selectedModelName.value = defaultModel || (defaultCLI ? DEFAULT_CLI_MODEL : '')
       selectedThinkingLevel.value = defaultThinking
+      selectedContextWindow.value = defaultWindow
     }
   } catch (error) {
     if (requestId === runtimeRequestId) {
@@ -1678,6 +1692,12 @@ function handleCliChange(cliType: string) {
 function handleModelChange(model: string) {
   runtimeTouched.value = true
   selectedModelName.value = model
+  persistRuntimeSelection()
+}
+
+function handleContextWindowChange(tokens: number) {
+  runtimeTouched.value = true
+  selectedContextWindow.value = tokens
   persistRuntimeSelection()
 }
 
@@ -1761,9 +1781,9 @@ watch(
 )
 
 watch(
-  () => [props.cliType, props.modelName, props.thinkingLevel] as const,
-  ([cliType, modelName, thinkingLevel], [previousCLIType, previousModelName, previousThinkingLevel]) => {
-    if (runtimeTouched.value || (cliType === previousCLIType && modelName === previousModelName && thinkingLevel === previousThinkingLevel))
+  () => [props.cliType, props.modelName, props.thinkingLevel, props.contextWindow] as const,
+  ([cliType, modelName, thinkingLevel, window], [previousCLIType, previousModelName, previousThinkingLevel, previousWindow]) => {
+    if (runtimeTouched.value || (cliType === previousCLIType && modelName === previousModelName && thinkingLevel === previousThinkingLevel && window === previousWindow))
       return
     void initialiseRuntimeConfig()
   },
